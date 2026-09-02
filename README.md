@@ -42,8 +42,8 @@ Millions of people are affected annually by harmful smoke inhalation, often with
   
 ## How to Use
 1. Visit the Smoke Aware web app at https://smoke-aware-app.vercel.app/
-2. Enter your location for personalized air quality data on the home page.
-3. Explore data visualization and analysis tools on wildfire smoke in the "Daily Summary" and "Smoke Monitoring" pages.
+2. The home page is the "Daily Summary": a map and table of wildfire smoke monitor readings for any day. Dig into a single monitor's hourly data on the "Smoke Monitoring" page.
+3. Enter your ZIP code on the "Around You" page for personalized air quality data and a 48-hour forecast.
 4. Fetch and export detailed wildfire smoke datasets in the "Fetch and Export" pages. Simply specify a date range and choose whether to download daily summaries or data from a specific monitor.
 5. With data from the "Fetch and export" page or just data in general, query the AI in the "Analyze with AI" page.
    

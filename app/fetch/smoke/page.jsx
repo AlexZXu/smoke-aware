@@ -1,168 +1,142 @@
-"use client" 
+"use client"
 
 import PageWrapper from "../../PageWrapper"
+import PageHeader from "../../PageHeader"
 import Link from "next/link"
 import React from "react"
 import { fetchAllStations } from "../../lib/services/fetch-methods"
 import { writeSingleSmokeData } from "@/app/lib/services/file-methods"
-import { IoMdDownload, IoMdEye, IoMdClose  } from "react-icons/io"
+import { IoMdDownload, IoMdEye, IoMdClose } from "react-icons/io"
 import { parse } from "csv-parse/sync"
 
 //list of all stations fetch-methods file
 const stations = fetchAllStations();
 
-export default function FetchPage() {
+export default function FetchSmokePage() {
     const [startDate, setStartDate] = React.useState("");
     const [endDate, setEndDate] = React.useState("");
-
-    const [selectedName, setSelectedName] = React.useState("");
     const [selectedId, setSelectedId] = React.useState("");
-    const [selectedVal, setSelectedVal] = React.useState("");
+    const [exporting, setExporting] = React.useState(false);
+
     const [tablePreviewOpened, setTablePreviewOpened] = React.useState(false);
     const [currPreviewData, setCurrPreviewData] = React.useState([]);
 
     const [fileList, setFileList] = React.useState([]);
 
+    const canExport = selectedId != "" && startDate != "" && endDate != "" && !exporting
+
     const dateRangeFetch = async () => {
+        const station = stations.find(obj => obj.stationId == selectedId)
+        if (!station) return
+
+        setExporting(true);
         setFileList([]);
         const startDateObj = new Date(startDate);
         const endDateObj = new Date(endDate);
-        
-        const smokeObj = {id: selectedId, name: selectedName, lat: stations.find(obj => obj.stationId == selectedId).latitude, lng: stations.find(obj => obj.stationId == selectedId).longitude}
+
+        const smokeObj = { id: station.stationId, name: station.name, lat: station.latitude, lng: station.longitude }
 
         for (var day = startDateObj; day <= endDateObj; day.setDate(day.getDate() + 1)) {
             const res = await writeSingleSmokeData(smokeObj, day);
             setFileList(prevFileList => [...prevFileList, res]);
         }
+        setExporting(false);
+    }
+
+    const previewFile = async (item) => {
+        let blob = await fetch(item.url).then(r => r.blob());
+        let text = await blob.text();
+        setCurrPreviewData(parse(text));
+        setTablePreviewOpened(true);
     }
 
     return (
         <PageWrapper currType={"fetch"}>
-            <div className="w-full bg-slate-950 rounded-xl shadow-lg shadow-slate-400/25 flex flex-col items-center p-4 gap-2 justify-center border border-slate-800">
-                <div className="text-2xl font-bold text-slate-100">
-                    Fetch and Export Data
-                </div>
+            <PageHeader title="Fetch and Export" description="Download daily summaries or single-monitor data as CSV files." />
 
-                <div className="flex rounded-lg border border-gray-500 w-full mt-2">
-                    <Link href="/fetch" className={`font-semibold w-full p-0.5 text-center rounded-md bg-transparent`}>Summary</Link>
-                    <Link href="/fetch/smoke" className={`font-semibold w-full p-0.5 text-center rounded-md bg-blue-700`}>Singular</Link>
-                </div>
-
-                <div className="w-full border border-gray-500 rounded-lg flex flex-col p-2 mt-2 items-center">
-                    <div className="font-semibold">Options</div>
-                    <div className="w-full flex flex-col gap-4 items-center pt-2">
-                        <div className="flex items-center gap-4">
-                            <div className="font-medium text-center text-lg text-slate-200">
-                                Select Smoke Monitor: 
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <select value={selectedVal} onChange={(e) => {setSelectedVal(e.target.value); setSelectedName(e.target.value.substring(0, e.target.value.indexOf("////"))); setSelectedId(e.target.value.substring(e.target.value.indexOf("////") + 4));}} className="shadow-md shadow-blue-400/20 font-medium bg-slate-950 border border-gray-400 text-white rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-1.5 px-2 text-purple-50">
-                                    <option value="" disabled>Select Smoke Monitor</option>
-                                    {
-                                        stations.map((value) => 
-                                            (<option key={value.stationId} value={value.name + "////" + value.stationId}>{value.name}</option>)
-                                        )
-                                    }
-                                
-                                </select>
-                            </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                            <div className="font-medium text-center text-base text-slate-300">
-                                Date Range: 
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <input type="date" value={startDate} onChange={(e) => {setStartDate(e.target.value)}} className="text-slate-50 w-full placeholder:text-slate-500 bg-slate-950 border border-gray-500 rounded-md p-2 px-3 [&::-webkit-calendar-picker-indicator]:invert [&::calendar-picker-indicator]:invert text-[15px]"/>
-                                <div className="text-slate-200">-</div>
-                                <input type="date" value={endDate} onChange={(e) => {setEndDate(e.target.value)}} className="text-slate-50 w-full placeholder:text-slate-500 bg-slate-950 border border-gray-500 rounded-md p-2 px-3 [&::-webkit-calendar-picker-indicator]:invert [&::calendar-picker-indicator]:invert text-[15px]"/>
-                            </div>
-                        </div>
-                        <button className="text-white bg-sky-600 font-semibold rounded-lg px-8 py-0.5 shadow-md shadow-purple-500/25 w-96" onClick={dateRangeFetch}>
-                            Export
-                        </button>
+            <div className="card">
+                <div className="card-body flex flex-col gap-5">
+                    <div className="seg w-full sm:w-auto sm:self-start">
+                        <Link href="/fetch" className="seg-btn sm:px-6">Summary</Link>
+                        <Link href="/fetch/smoke" className="seg-btn seg-btn-active sm:px-6">Singular</Link>
                     </div>
-                </div>
-            </div>
-            <div className="w-full bg-slate-950 rounded-xl shadow-lg shadow-slate-400/25 flex flex-col items-center p-4 gap-2 border border-slate-800 h-full max-h-100 min-h-0">
-                <div className="text-lg font-bold">Download Data</div>
-                <div className="border border-slate-800 rounded-lg w-full h-full overflow-auto flex flex-col p-4 pt-3 scrollbar-thin scrollbar-track-slate-600 scrollbar-thumb-gray-200 scrollbar-thumb-rounded-full scrollbar-track-rounded-full flex flex-col">
-                    {
-                        fileList.length == 0 && 
-                        <div className="text-slate-400 font-medium text-lg flex justify-center items-center h-full "><span className="-mt-4">Exported Files Will Appear Here</span></div>
-                    }
-                    {fileList.map((item) => {
-                        return (
-                            <div key={item.url} className="flex justify-between text-md border-b border-slate-600 items-center p-1">
-                                <div><span className="text-slate-300">Day:</span> <span className="font-medium">{item.date}</span></div>
-                                <div className="flex gap-3">
-                                    <button onClick={
-                                        async () => {
-                                            let blob = await fetch(item.url).then(r => r.blob());
-                                            let text = await blob.text();
-                                            let csv = parse(text)
 
-                                            setCurrPreviewData(csv);
-                                            setTablePreviewOpened(true);
-                                        }
-                                        }><IoMdEye /></button>
-                                    <a href={item.url} download={`smoke-${item.smokeId}-${item.fileDate}.csv`} className="font-medium text-lg"><IoMdDownload /></a>
-                                </div>
-                            </div>
-                        )
-                    })}
+                    <div className="grid gap-x-6 gap-y-4 sm:grid-cols-[auto_1fr] sm:items-center">
+                        <label htmlFor="monitor" className="label">Smoke monitor</label>
+                        <select id="monitor" value={selectedId} onChange={(e) => setSelectedId(e.target.value)} className="field w-full sm:max-w-md">
+                            <option value="" disabled>Select a smoke monitor</option>
+                            {stations.map((value) => (
+                                <option key={value.stationId} value={value.stationId}>{value.name}</option>
+                            ))}
+                        </select>
+
+                        <span className="label">Date range</span>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="field" aria-label="Start date" />
+                            <span className="text-slate-400">to</span>
+                            <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="field" aria-label="End date" />
+                        </div>
+                    </div>
+
+                    <button className="btn btn-primary w-full sm:w-72 sm:self-center" onClick={dateRangeFetch} disabled={!canExport}>
+                        {exporting ? "Exporting..." : "Export"}
+                    </button>
                 </div>
             </div>
-            {
-                tablePreviewOpened &&
-                <div className="absolute w-[calc(100%-80px)] h-[calc(100%-80px)] top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-slate-950 shadow-xl shadow-slate-400/25 border border-slate-800 rounded-lg">
-                    <div className="flex flex-col p-5 w-full h-full gap-5">
-                        <div onClick={() => {setTablePreviewOpened(false)}} className="text-3xl cursor-pointer self-end">
-                            <IoMdClose />
+
+            <div className="card flex min-h-64 flex-1 flex-col lg:min-h-0">
+                <div className="card-header">
+                    <h2 className="card-title">Exported files</h2>
+                </div>
+                <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-auto px-4 py-2 sm:px-5">
+                    {fileList.length == 0 && (
+                        <div className="flex flex-1 items-center justify-center py-10 text-center font-medium text-slate-500">
+                            Exported files will appear here.
                         </div>
-                        <div className="text-center font-bold text-xl text-violet-100">
-                            Data Preview
+                    )}
+                    {fileList.map((item) => (
+                        <div key={item.url} className="flex items-center justify-between gap-4 border-b border-slate-800 py-2 last:border-b-0">
+                            <div className="text-sm"><span className="text-slate-400">Day:</span> <span className="font-medium">{item.date}</span></div>
+                            <div className="flex items-center gap-1">
+                                <button className="btn-icon text-lg" aria-label="Preview" onClick={() => previewFile(item)}><IoMdEye /></button>
+                                <a href={item.url} download={`smoke-${item.smokeId}-${item.fileDate}.csv`} className="btn-icon text-lg" aria-label="Download"><IoMdDownload /></a>
+                            </div>
                         </div>
-                        <div className="h-fit min-h-0 w-full overflow-auto shadow-lg shadow-blue-400/30 border border-slate-800">
-                            <table className="table-fixed border border-collapse text-xs">
-                                <tbody className="border">
-                                    {
-                                        currPreviewData.map((val, id1) => {
-                                            return (
-                                                <tr key={val[2]} className="border h-8">
-                                                    {val.map((el, id2) => {
-                                                        if (id2 == 5 || id2 == 23) {
-                                                            return (
-                                                                <td key={[val[2], id2]} className="border max-w-32 truncate p-1">
-                                                                    {
-                                                                        id1 >= 2 && <a href={el}>Link</a>
-                                                                       
-                                                                    }
-                                                                    
-                                                                </td>
-                                                            )
-                                                        }
-                                                        else {
-                                                            return (
-                                                                <td key={[val[2], id2]} className="border max-w-32 truncate p-1.5">
-                                                                    {el}
-                                                                </td>
-                                                            )
-                                                        }
-                                                    })}
-                                                </tr>
-                                            )
-                                        })
-                                    }
+                    ))}
+                </div>
+            </div>
+
+            {tablePreviewOpened && (
+                <div className="modal-backdrop" onClick={() => setTablePreviewOpened(false)}>
+                    <div className="modal flex h-[85dvh] max-w-6xl flex-col gap-4" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-xl font-bold text-violet-100">Data Preview</h2>
+                            <button className="btn-icon text-2xl" aria-label="Close" onClick={() => setTablePreviewOpened(false)}>
+                                <IoMdClose />
+                            </button>
+                        </div>
+                        <div className="scroll-thin min-h-0 flex-1 overflow-auto rounded-lg border border-slate-800">
+                            <table className="table-fixed border-collapse text-xs">
+                                <tbody>
+                                    {currPreviewData.map((val, rowIndex) => (
+                                        <tr key={rowIndex} className="h-8">
+                                            {val.map((el, colIndex) => (
+                                                <td key={colIndex} className="max-w-32 truncate border border-slate-800 p-1.5">
+                                                    {
+                                                        (colIndex == 5 || colIndex == 23)
+                                                            ? (rowIndex >= 2 && <a href={el} target="_blank" rel="noreferrer" className="text-sky-400 underline">Link</a>)
+                                                            : el
+                                                    }
+                                                </td>
+                                            ))}
+                                        </tr>
+                                    ))}
                                 </tbody>
-                                
                             </table>
                         </div>
                     </div>
-                    
-
                 </div>
-            }
-            
+            )}
         </PageWrapper>
     )
 }

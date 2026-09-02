@@ -1,455 +1,302 @@
-"use client"
+'use client'
 
-import PageWrapper from "./PageWrapper"
-import Link from "next/link"
-import React from "react";
-import Image from "next/image";
-import { IoMdInformationCircleOutline } from "react-icons/io";
-import { IoClose } from "react-icons/io5"
+import React from 'react'
+import dynamic from 'next/dynamic'
+import Link from 'next/link'
+import useSWR from 'swr'
+import { IoMdInformationCircleOutline } from 'react-icons/io'
+import { IoClose } from 'react-icons/io5'
+import PageWrapper from './PageWrapper'
+import PageHeader from './PageHeader'
+import Toggle from './Toggle'
 
-//information about various pollutants
-const pollutantInformation = [
-  {
-    "code": "co",
-    "sources": "Typically originates from incomplete combustion of carbon fuels, such as that which occurs in car engines and power plants.",
-    "effects": "When inhaled, carbon monoxide can prevent the blood from carrying oxygen. Exposure may cause dizziness, nausea and headaches. Exposure to extreme concentrations can lead to loss of consciousness.",
-    "average": "100 ppb"
-  },
-  {
-    "code": "no2",
-    "sources": "Main sources are fuel burning processes, such as those used in industry and transportation.",
-    "effects": "Exposure may cause increased bronchial reactivity in patients with asthma, lung function decline in patients with Chronic Obstructive Pulmonary Disease (COPD), and increased risk of respiratory infections, especially in young children.",
-    "average": "53 ppb"
-  },
-  {
-    "code": "o3",
-    "sources": "Ozone is created in a chemical reaction between atmospheric oxygen, nitrogen oxides, carbon monoxide and organic compounds, in the presence of sunlight.",
-    "effects": "Ozone can irritate the airways and cause coughing, a burning sensation, wheezing and shortness of breath. Additionally, ozone is one of the major components of photochemical smog.",
-    "average": "50 ppb"
-  },
-  {
-    "code": "pm10",
-    "sources": "Main sources are combustion processes (e.g. indoor heating, wildfires), mechanical processes (e.g. construction, mineral dust, agriculture) and biological particles (e.g. pollen, bacteria, mold).",
-    "effects": "Inhalable particles can penetrate into the lungs. Short term exposure can cause irritation of the airways, coughing, and aggravation of heart and lung diseases, expressed as difficulty breathing, heart attacks and even premature death.",
-    "average": "50 ug/m3"
-  },
-  {
-    "code": "pm25",
-    "sources": "Main sources are combustion processes (e.g. power plants, indoor heating, car exhausts, wildfires), mechanical processes (e.g. construction, mineral dust) and biological particles (e.g. bacteria, viruses).",
-    "effects": "Fine particles can penetrate into the lungs and bloodstream. Short term exposure can cause irritation of the airways, coughing and aggravation of heart and lung diseases, expressed as difficulty breathing, heart attacks and even premature death.",
-    "average": "7.8 ug/m3"
-  
-  },
-  {
-    "code": "so2",
-    "sources": "Main sources are burning processes of sulfur-containing fuel in industry, transportation and power plants.",
-    "effects": "Exposure causes irritation of the respiratory tract, coughing and generates local inflammatory reactions. These in turn, may cause aggravation of lung diseases, even with short term exposure.",
-    "average": "3 ppb"
+const LeafletMap = dynamic(() => import('./LeafletMap'), { ssr: false })
 
-  }
+const fetcher = (...args) => fetch(...args).then(res => res.json())
+
+const days = Array.from({ length: 31 }, (_, i) => i + 1)
+const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+const monthMap = Object.fromEntries(months.map((m, i) => [m, i + 1]))
+const years = Array.from({ length: 2026 - 2010 + 1 }, (_, i) => 2026 - i)
+
+const today = new Date()
+const todayDay = today.getDate()
+const todayMonth = months[today.getMonth()]
+const todayYear = today.getFullYear()
+
+// Table definition. `toggle` marks optional columns; `subs` are the second header row.
+// `emph` marks the cell index that gets highlighted (the mean/primary reading).
+const COLUMNS = [
+  {
+    key: "name", title: "Station Name",
+    info: ["Station Name", "Each smoke monitor is given a unique station name.", ""],
+    cells: [(item) => item.name],
+  },
+  {
+    key: "hourly", title: "Hourly Data",
+    cells: [(item, ctx) => (
+      <button className="btn btn-primary btn-sm" onClick={() => ctx.openDetail(item)}>
+        View
+      </button>
+    )],
+  },
+  {
+    key: "id", title: "Id", toggle: "id",
+    info: ["Station Id", "Each smoke monitor is given a unique identification code, ID.", ""],
+    cells: [(item) => <span className="text-slate-400">{item.stationId}</span>],
+  },
+  {
+    key: "location", title: "Location",
+    info: ["Location", "Location is broken up into standard latitude and longitude.", ""],
+    subs: ["Latitude", "Longitude"],
+    cells: [(item) => `${item.latitude.toFixed(3)}°`, (item) => `${item.longitude.toFixed(3)}°`],
+  },
+  {
+    key: "concentration", title: "Concentration", unit: "µg/m3",
+    info: ["Concentration", "Concentration tracks PM2.5 pollution, which is pollutants that are 2.5 micrometers or less in diameter.", "Wildfire smoke has heavy amounts of PM2.5 pollution, which is especially dangerous because of its smaller size that can get inside the body."],
+    subs: ["Mean", "Max", "Min"], emph: 0,
+    cells: [(item) => item.ConcentrationMean, (item) => item.ConcentrationMax, (item) => item.ConcentrationMin],
+  },
+  {
+    key: "wind", title: "Wind",
+    info: ["Wind", "Wind tracks the average velocity of the wind and the direction of the wind.", "Wind impacts the concentration of smoke and where the smoke will travel."],
+    subs: ["Ave. V", "Dir."], emph: 0,
+    cells: [(item) => item.WindAvg, (item) => item.WindDir != 0 ? `${item.WindDir}°` : ""],
+  },
+  {
+    key: "airtemp", title: "Air Temp", unit: "°C",
+    info: ["Air Temperature", "Air temperature is tracked in degrees C.", "Air temperature often has an impact on the formation of wildfires."],
+    subs: ["Mean", "Max", "Min"], emph: 0,
+    cells: [(item) => item.TempMean, (item) => item.TempMax, (item) => item.TempMin],
+  },
+  {
+    key: "humidity", title: "Humidity", unit: "%",
+    info: ["Humidity", "Low humidity usually makes it easier for wildfires to start.", "When relative humidity drops, fine fuels like grass and pine needles become drier much quicker and fire behavior increases."],
+    subs: ["Mean", "Max", "Min"], emph: 0,
+    cells: [(item) => item.HumidityMean, (item) => item.HumidityMax, (item) => item.HumidityMin],
+  },
+  {
+    key: "barometer", title: "Barometer", unit: "mbars", toggle: "barometer",
+    info: ["Barometer", "Barometer measures the atmospheric pressure in millibars.", "Air pressure affects the movement of smoke and weather patterns that can create fires."],
+    subs: ["Press."],
+    cells: [(item) => item.BaroPress],
+  },
+  {
+    key: "airflow", title: "Air Flow", toggle: "airflow",
+    info: ["Air Flow", "Air flow measures the amount of air flowing through the monitor.", "Air flow has impacts on wind speed and direction, which impacts the spread of wildfires and smoke. Greater air flow also brings more oxygen supply fueling fires more."],
+    subs: ["Mean"],
+    cells: [(item) => item.AirFlowMean],
+  },
+  {
+    key: "lastob", title: "Last Ob", toggle: "lastob",
+    info: ["Last Observation", "Last observation shows the last time the smoke monitor measured the data.", ""],
+    subs: ["Time"],
+    cells: [(item) => item.LastObv],
+  },
+  {
+    key: "qcreport", title: "QC Report",
+    info: ["QC Report", "The QC report is the WRCC smoke monitor's raw data and other details.", "Click the link to open the QC report for this smoke monitor."],
+    subs: ["View"],
+    cells: [(item) => item.qcReportLink != "" && (
+      <a href={item.qcReportLink} target="_blank" rel="noreferrer" className="text-sky-400 underline">Link</a>
+    )],
+  },
 ]
 
-export default function Home() {
-  //setting variables
-  const [zip, setZip] = React.useState("");
-  const [currZip, setCurrZip] = React.useState("");
-  const [aqi, setAqi] = React.useState(0);
-  const [color, setColor] = React.useState("#ffffff");
-  const [forecastData, setForecastData] = React.useState([]);
-  const [forecastField, setForecastField] = React.useState("aqi");
+const OPTIONAL_COLUMNS = [
+  { key: "id", label: "Id" },
+  { key: "barometer", label: "Barometer" },
+  { key: "airflow", label: "Airflow" },
+  { key: "lastob", label: "Last Observation" },
+]
 
-  //variables for tooltip box
-  const [aboutOpen, setAboutOpen] = React.useState(false);
-  const [aboutField, setAboutField] = React.useState("");
-  const [aboutFullName, setAboutFullName] = React.useState("");
-  const [aboutSources, setAboutSources] = React.useState("");
-  const [aboutEffects, setAboutEffects] = React.useState("");
-  const [aboutAverage, setAboutAverage] = React.useState("");
+function InfoButton({ onClick }) {
+  return (
+    <button type="button" className="mr-1 align-middle text-xs text-slate-400 hover:text-white" onClick={onClick} aria-label="More information">
+      <IoMdInformationCircleOutline />
+    </button>
+  )
+}
 
-  //pollutants default state
-  const [pollutants, setPollutants] = React.useState([
-    {
+export default function Summary() {
+  const [mapExpanded, setMapExpanded] = React.useState(false)
+  const [shown, setShown] = React.useState({ id: false, barometer: false, airflow: false, lastob: false })
 
+  const [detail, setDetail] = React.useState(null)
+  const [about, setAbout] = React.useState(null)
 
-      "code": "co",
-      "displayName": "CO",
-      "fullName": "Carbon monoxide",
-      "concentration": {
-        "value": 0,
-        "units": "PARTS_PER_BILLION"
-      },
-      "additionalInfo": {
-        "sources": "Typically originates from incomplete combustion of carbon fuels, such as that which occurs in car engines and power plants.",
-        "effects": "When inhaled, carbon monoxide can prevent the blood from carrying oxygen. Exposure may cause dizziness, nausea and headaches. Exposure to extreme concentrations can lead to loss of consciousness."
-      }
-    },
-    {
-      "code": "no2",
-      "displayName": "NO2",
-      "fullName": "Nitrogen dioxide",
-      "concentration": {
-        "value": 0,
-        "units": "PARTS_PER_BILLION"
-      },
-      "additionalInfo": {
-        "sources": "Main sources are fuel burning processes, such as those used in industry and transportation.",
-        "effects": "Exposure may cause increased bronchial reactivity in patients with asthma, lung function decline in patients with Chronic Obstructive Pulmonary Disease (COPD), and increased risk of respiratory infections, especially in young children."
-      }
-    },
-    {
-      "code": "o3",
-      "displayName": "O3",
-      "fullName": "Ozone",
-      "concentration": {
-        "value": 0,
-        "units": "PARTS_PER_BILLION"
-      },
-      "additionalInfo": {
-        "sources": "Ozone is created in a chemical reaction between atmospheric oxygen, nitrogen oxides, carbon monoxide and organic compounds, in the presence of sunlight.",
-        "effects": "Ozone can irritate the airways and cause coughing, a burning sensation, wheezing and shortness of breath. Additionally, ozone is one of the major components of photochemical smog."
-      }
-    },
-    {
-      "code": "pm10",
-      "displayName": "PM10",
-      "fullName": "Inhalable particulate matter",
-      "concentration": {
-        "value": 0,
-        "units": "ug/m3"
-      },
-      "additionalInfo": {
-        "sources": "Main sources are combustion processes (e.g. indoor heating, wildfires), mechanical processes (e.g. construction, mineral dust, agriculture) and biological particles (e.g. pollen, bacteria, mold).",
-        "effects": "Inhalable particles can penetrate into the lungs. Short term exposure can cause irritation of the airways, coughing, and aggravation of heart and lung diseases, expressed as difficulty breathing, heart attacks and even premature death."
-      }
-    },
-    {
-      "code": "pm25",
-      "displayName": "PM2.5",
-      "fullName": "Fine particulate matter",
-      "concentration": {
-        "value": 0,
-        "units": "ug/m3"
-      },
-      "additionalInfo": {
-        "sources": "Main sources are combustion processes (e.g. power plants, indoor heating, car exhausts, wildfires), mechanical processes (e.g. construction, mineral dust) and biological particles (e.g. bacteria, viruses).",
-        "effects": "Fine particles can penetrate into the lungs and bloodstream. Short term exposure can cause irritation of the airways, coughing and aggravation of heart and lung diseases, expressed as difficulty breathing, heart attacks and even premature death."
-      }
-    },
-    {
-      "code": "so2",
-      "displayName": "SO2",
-      "fullName": "Sulfur dioxide",
-      "concentration": {
-        "value": 0,
-        "units": "PARTS_PER_BILLION"
-      },
-      "additionalInfo": {
-        "sources": "Main sources are burning processes of sulfur-containing fuel in industry, transportation and power plants.",
-        "effects": "Exposure causes irritation of the respiratory tract, coughing and generates local inflammatory reactions. These in turn, may cause aggravation of lung diseases, even with short term exposure."
-      }
-    }
-  ]);
+  const [currYear, setCurrYear] = React.useState(todayYear)
+  const [currMonth, setCurrMonth] = React.useState(todayMonth)
+  const [currDay, setCurrDay] = React.useState(todayDay)
 
+  const [editedYear, setEditedYear] = React.useState(currYear)
+  const [editedMonth, setEditedMonth] = React.useState(currMonth)
+  const [editedDay, setEditedDay] = React.useState(currDay)
 
+  const dateDirty = editedYear != currYear || editedMonth != currMonth || editedDay != currDay
+  const dateQuery = `day=${currDay}&month=${monthMap[currMonth]}&year=${currYear}`
 
-  async function getData() {
-    //fetch current air quality data
-    const res = await fetch(`/api/current-aqi?zip=${zip}`)
-    const data = await res.json();
-    
-    //current results
-    const result = data.current;
-    const aqi = result.indexes[1].aqi;
+  const { data, isLoading } = useSWR(`/api/day-summaries?year=${currYear}&month=${monthMap[currMonth]}&day=${currDay}`, fetcher)
 
-    //set values
-    setCurrZip(zip);
-    setAqi(aqi);
-    setColor(determineColor(aqi));
-    setPollutants(result.pollutants)
-
-
-    //fetch forecast
-    const forecastRes = await fetch(`/api/forecast?zip=${zip}`)
-    const forecastData = await forecastRes.json();
-
-    const forecastResult = forecastData.forecast;
-    
-    const parsedData = []
-    
-    //for each data point in forecast result create a more convenient accessible object
-    for (const dataPoint of forecastResult) {
-      const pointObj = {
-        dateTime: new Date(dataPoint.dateTime), //date
-        aqi: dataPoint.indexes[1].aqi, //current aqi using US index
-        data: {
-          aqi: {
-            value: dataPoint.indexes[1].aqi
-          },
-          co: {
-            value: dataPoint.pollutants[0].concentration.value,
-            units: dataPoint.pollutants[0].concentration.units,
-            displayName: dataPoint.pollutants[0].displayName,
-          },
-          no2: {
-            value: dataPoint.pollutants[1].concentration.value,
-            units: dataPoint.pollutants[1].concentration.units,
-            displayName: dataPoint.pollutants[1].displayName,
-          },
-          o3: {
-            value: dataPoint.pollutants[2].concentration.value,
-            units: dataPoint.pollutants[2].concentration.units,
-            displayName: dataPoint.pollutants[2].displayName,
-          },
-          pm10: {
-            value: dataPoint.pollutants[3].concentration.value,
-            units: dataPoint.pollutants[3].concentration.units,
-            displayName: dataPoint.pollutants[3].displayName,
-          },
-          pm25: {
-            value: dataPoint.pollutants[4].concentration.value,
-            units: dataPoint.pollutants[4].concentration.units,
-            displayName: dataPoint.pollutants[4].displayName,
-          },
-          so2: {
-            value: dataPoint.pollutants[5].concentration.value,
-            units: dataPoint.pollutants[5].concentration.units,
-            displayName: dataPoint.pollutants[5].displayName,
-          },
-        }
-      };
-
-      parsedData.push(pointObj);
-    }
-
-    //update forecast data
-    setForecastData(parsedData)
+  function onDateSubmit() {
+    setCurrYear(editedYear)
+    setCurrMonth(editedMonth)
+    setCurrDay(editedDay)
   }
 
-  /*
-  good 0-50 #00E400
-  moderate 51-100 	#FFFF00
-  unhealthy for various groups #FF7E00
-  unhealthy     #FF0000	
-  very unhealthy   #8F3F97
-  hazardous     #7E0023
-  */
-  function determineColor(currAqi) {
-    console.log(currAqi)
-    if (currAqi <= 50) {
-      return "#00E400";
-    }
-    else if (currAqi <= 100) {
-      return "#FFFF00";
-    }
-    else if (currAqi <= 150) {
-      return "#FF7E00";
-    }
-    else if (currAqi <= 200) {
-      return "#FF0000";
-    }
-    else if (currAqi <= 300) {
-      return "#8F3F97";
-    }
-    else if (currAqi > 300) {
-      return "#7E0023";
-    }
+  function onDateReset() {
+    setEditedYear(currYear)
+    setEditedMonth(currMonth)
+    setEditedDay(currDay)
   }
 
-    return (
-      <PageWrapper currType="around">
-        <div className="font-bold text-4xl">
-          Welcome to Smoke Aware!
-        </div>
-        <div className="text-lg -mt-1 font-medium text-slate-200">
-          Find information about air quality in your area, access data across the country, and analyze with AI.
-        </div>
-        <hr className="border-1 w-full border-slate-500" />
-        <div className="w-full flex flex-col items-center gap-2 h-full min-h-0">
-          <div className="w-full bg-slate-950 rounded-xl shadow shadow-slate-400/35 flex flex-col items-center p-3 border border-slate-900 gap-2">
-            <div className="text-slate-50 font-bold text-xl">
-              Find information about your ZIP
-            </div>
-            <div className="flex gap-5">
-              <input placeholder="ZIP" value={zip} className="bg-slate-950 border border-gray-600 p-2 px-3 rounded-lg w-80" onChange={(e) => {setZip(e.target.value)}}/>
-              <button className="text-white bg-blue-700 font-semibold rounded-lg px-6 h-full" onClick={getData}>
-                Submit
+  const visibleColumns = COLUMNS.filter((col) => !col.toggle || shown[col.toggle])
+  const totalCells = visibleColumns.reduce((n, col) => n + col.cells.length, 0)
+  const cellContext = { openDetail: setDetail }
+
+  const rows = Array.isArray(data?.response) ? data.response : []
+  const emptyMessage =
+    data?.response == "In future" ? "That date is in the future." :
+    (Array.isArray(data?.response) && data.response.length == 0) ? "No stations detecting significant wildfire smoke or no data for this day. Try another date." :
+    (!isLoading && !Array.isArray(data?.response)) ? "Could not load the summary for this day." :
+    null
+
+  return (
+    <PageWrapper currType="summary">
+      <PageHeader title="Daily Summary" description="Readings from wildfire smoke monitors across the country for a single day." />
+
+      {/* Map */}
+      <div className={`relative w-full shrink-0 transition-[height] duration-200 ${mapExpanded ? "h-72 sm:h-96 lg:h-2/5" : "h-40 sm:h-48 lg:h-1/6"}`}>
+        <LeafletMap data={rows} loaded={!isLoading} zoom={3} pinType="non-basic" center={[39.0902, -95.723]} />
+        <button className="btn btn-secondary btn-sm absolute right-3 top-3 z-10 shadow-md" onClick={() => setMapExpanded(!mapExpanded)}>
+          {mapExpanded ? "Collapse map" : "Expand map"}
+        </button>
+      </div>
+
+      {/* Summary table */}
+      <div className="card flex min-h-0 flex-1 flex-col">
+        <div className="card-header">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="card-title mr-1">Summary for</h2>
+            <select value={editedMonth} onChange={(e) => setEditedMonth(e.target.value)} className="field" aria-label="Month">
+              {months.map((value) => <option key={value}>{value}</option>)}
+            </select>
+            <select value={editedDay} onChange={(e) => setEditedDay(e.target.value)} className="field" aria-label="Day">
+              {days.map((value) => <option key={value}>{value}</option>)}
+            </select>
+            <select value={editedYear} onChange={(e) => setEditedYear(e.target.value)} className="field" aria-label="Year">
+              {years.map((value) => <option key={value}>{value}</option>)}
+            </select>
+            <button onClick={onDateSubmit} disabled={!dateDirty} className="btn btn-primary">
+              Update
+            </button>
+            {dateDirty && (
+              <button onClick={onDateReset} className="btn btn-secondary">
+                Reset
               </button>
-            </div>
+            )}
           </div>
+          <Link href="/fetch" className="btn btn-accent">
+            Fetch and Export
+          </Link>
+        </div>
 
-          <div className="w-full bg-slate-950 rounded-xl shadow shadow-slate-400/35 flex flex-col items-center border border-slate-900 h-full min-h-0">
-            <div className="border-b w-full p-3 text-center border-slate-500 font-medium text-slate-200 relative">
-              {
-                currZip == "" ?
-                "Enter a ZIP for results." :
-                "Showing results for " + currZip
-              }
-              <div className="absolute flex right-3 top-3 gap-2 items-center">
-                Attribution to:
-                <div className="w-20 h-4">
-                  <Image src="/images/google_on_non_white_hdpi.png" alt="google-logo" width={65} height={20} />
-                </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 sm:px-5">
+          <span className="label">Show columns</span>
+          {OPTIONAL_COLUMNS.map((col) => (
+            <Toggle key={col.key} label={col.label} checked={shown[col.key]} onChange={(value) => setShown({ ...shown, [col.key]: value })} />
+          ))}
+        </div>
+
+        <div className="scroll-thin mx-4 mb-4 min-h-0 flex-1 overflow-auto rounded-lg border border-slate-800 sm:mx-5 sm:mb-5">
+          {
+            isLoading ?
+            <div className="flex h-full min-h-40 items-center justify-center">
+              <div className="spinner" role="status" aria-label="loading">
+                <span className="sr-only">Loading...</span>
               </div>
             </div>
-            <div className="flex w-full h-full flex-col items-center gap-6 p-4 min-h-0 overflow-auto scrollbar-thin scrollbar-track-slate-600 scrollbar-thumb-gray-300 scrollbar-thumb-rounded-full scrollbar-track-rounded-full">
-              <div className="flex gap-8 h-20 ml-14">
-                <div className="flex flex-col">
-                  <div className="text-xl text-center text-slate-200">
-                    AQI
-                  </div>
-                  <div className={`text-5xl text-center font-medium}`} style={{color: color}}>
-                    {aqi}
-                  </div>
-                </div>
-                <div className="border border-slate-500">
-                </div>
-                <div className="grid grid-rows-3 grid-cols-2 gap-x-6 grid-flow-col text-slate-200 py-1">
-                  <div className="flex text-sm items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-[#00E400]"></div>
-                    <div className="text-white font-bold">0-50</div>
-                    <div>Good</div>
-                  </div>
+            :
+            <table className="data-table">
+              <thead>
+                <tr>
+                  {visibleColumns.map((col) => (
+                    <th key={col.key} colSpan={col.subs ? col.subs.length : 1} rowSpan={col.subs ? 1 : 2} className={col.subs ? "" : "px-3"}>
+                      {col.info && <InfoButton onClick={() => setAbout(col.info)} />}
+                      {col.title}
+                      {col.unit && <span className="ml-1 font-normal text-slate-400">({col.unit})</span>}
+                    </th>
+                  ))}
+                </tr>
+                <tr>
+                  {visibleColumns.flatMap((col) => (col.subs ?? []).map((sub) => (
+                    <th key={`${col.key}-${sub}`} className="font-medium text-slate-400">
+                      {sub}
+                    </th>
+                  )))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((item) => (
+                  <tr key={item.stationId} className="hover:bg-slate-900/60">
+                    {visibleColumns.flatMap((col) => col.cells.map((cell, i) => (
+                      <td key={`${col.key}-${i}`} className={col.emph === i ? "font-medium text-violet-200" : ""}>
+                        {cell(item, cellContext)}
+                      </td>
+                    )))}
+                  </tr>
+                ))}
+                {emptyMessage && (
+                  <tr>
+                    <td colSpan={totalCells} className="p-6 text-left font-semibold text-violet-200">
+                      {emptyMessage}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          }
+        </div>
+      </div>
 
-                  <div className="flex text-sm items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-[#FFFF00]"></div>
-                    <div className="text-white font-bold">51-100</div>
-                    <div>Moderate</div>
-                  </div>
-
-                  <div className="flex text-sm items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-[#FF7E00]"></div>
-                    <div className="text-white font-bold">101-150</div>
-                    <div>Unhealthy for Sensitive Groups</div>
-                  </div>
-
-                  <div className="flex text-sm items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-[#FF0000]"></div>
-                    <div className="text-white font-bold">151-200</div>
-                    <div>Unhealthy</div>
-                  </div>
-
-                  <div className="flex text-sm items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-[#8F3F97]"></div>
-                    <div className="text-white font-bold">201-300</div>
-                    <div>Very Unhealthy</div>
-                  </div>
-
-                  <div className="flex text-sm items-center gap-2">
-                    <div className="w-3 h-3 rounded-full bg-[#7E0023]"></div>
-                    <div className="text-white font-bold">300+</div>
-                    <div>Hazardous</div>
-                  </div>
-                </div>
+      {/* Station detail modal */}
+      {detail && (
+        <div className="modal-backdrop" onClick={() => setDetail(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <button className="btn-icon absolute right-3 top-3 text-xl" aria-label="Close" onClick={() => setDetail(null)}>
+              <IoClose />
+            </button>
+            <div className="flex flex-col items-center gap-3 px-4 text-center">
+              <h2 className="text-lg text-slate-100">
+                See <span className="font-bold">hourly data</span> for <span className="font-semibold text-violet-200">{detail.name}</span>
+              </h2>
+              <div className="text-sm text-slate-300">
+                <div>Id: <span className="text-slate-400">{detail.stationId}</span></div>
+                <div>Position: <span className="text-slate-400">({detail.latitude.toFixed(3)}, {detail.longitude.toFixed(3)})</span></div>
               </div>
-
-              <div className="w-full flex flex-col items-center gap-3">
-                <div className="text-lg font-semibold text-slate-100">
-                  Pollutants
-                </div>
-                <div className="w-full flex justify-center gap-5 flex-wrap">
-                  {
-                    pollutants.map((val) => (
-                      <div className="border border-slate-300 shadow-lg shadow-rose-400/30 rounded-lg flex flex-col px-5 py-2 items-center min-w-44" key={val.code}>
-                        <div className="flex gap-1 ml-4">
-                          <div className="font-bold">{val.displayName}</div>
-                          <button className="text-xs mr-1" onClick={() => {
-                            setAboutOpen(true);
-                            setAboutField(val.displayName);
-                            setAboutFullName(val.fullName);
-                            setAboutSources(pollutantInformation.find((e) => e.code == val.code).sources);
-                            setAboutEffects(pollutantInformation.find((e) => e.code == val.code).effects);
-                            setAboutAverage(pollutantInformation.find((e) => e.code == val.code).average)
-                          }}><IoMdInformationCircleOutline /></button>
-                        </div>
-                        
-                        <div className="text-sm text-slate-100 -mt-0.5 mb-0.25">{val.fullName}</div>
-                        <div className="font-bold">{val.concentration.value} <span>{val.concentration.units == "PARTS_PER_BILLION" ? "ppb" : "ug/m3"}</span></div>
-                      </div>
-                    ))
-                  }
-                  
-                </div>
-              </div>
-
-              <div className="flex flex-col items-center gap-4">
-                <div className="text-lg font-semibold text-slate-100 text-center">
-                  Forecast <span className="text-slate-300">(next 48 hours)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="font-semibold text-lg">
-                    Select Field: 
-                  </div>
-                  <select value={forecastField} onChange={(e) => {setForecastField(e.target.value)}} className="shadow-md shadow-blue-400/20 font-medium bg-slate-950 border border-gray-400 text-white rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-1.5 px-2 text-purple-50">
-                    <option value="" disabled>Select Field</option>
-                    <option value="aqi">AQI</option>
-                    <option value="co">CO</option>
-                    <option value="no2">NO2</option>
-                    <option value="o3">O3</option>
-                    <option value="pm10">PM10</option>
-                    <option value="pm25">PM2.5</option>
-                    <option value="so2">SO2</option>
-                  </select>
-                </div>
-                <div>
-                  <table className="w-full table-fixed border-collapse border border-slate-500 rounded-lg">
-                    <thead className="w-full bg-gray-800">
-                      <tr>
-                        <th className="border border-slate-500 p-2">
-                            Hour of Day
-                        </th>
-                        <th className="border border-slate-500 p-2">
-                          {(forecastField == "aqi" || forecastField == "") ? forecastField.toUpperCase() : pollutants.find((item) => item.code == forecastField).displayName} {
-                            (forecastField != "aqi" && forecastField != "") && "(" + (pollutants.find((item) => item.code == forecastField).concentration.units == "PARTS_PER_BILLION" ? "ppb" : "ug/m3") + ")"
-                          }
-                        </th>
-                      </tr>
-                      
-                    </thead>
-                    <tbody>
-                          {
-                            forecastData.map((dataPoint, index) => (
-                              <tr className="border border-slate-500" key={index}>
-                                <td className="text-center border border-slate-500 text-slate-100 p-0.5 text-slate-300">
-                                  {dataPoint.dateTime.toLocaleTimeString('en-US', {
-                                    month: 'numeric',
-                                    day: 'numeric',
-                                    hour: 'numeric',
-                                    hour12: true
-                                  })}
-                                </td>
-                                <td className="text-center border border-slate-500 text-purple-300 p-0.5" style={forecastField == "aqi" ? {color: determineColor(dataPoint.data[forecastField].value)} : {}}>
-                                  {forecastField != "" && dataPoint.data[forecastField].value}
-                                </td>
-                              </tr>   
-                            ))
-                          }
-                         
-                      </tbody>
-                  </table>
-                </div>
-              </div>
-
-             
+              <Link className="btn btn-primary mt-1" href={`/smoke/${detail.stationId}?${dateQuery}`}>
+                View Hourly
+              </Link>
             </div>
-
           </div>
         </div>
-        {
-          aboutOpen &&
-          <div className="absolute z-[500] top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gray-950 p-7 pt-4 shadow-xl shadow-gray-900 border border-slate-800 rounded-xl max-w-70">
-            <div className="flex flex-col gap-2 items-center">
-              <div onClick={() => {setAboutOpen(false)}} className="text-2xl cursor-pointer self-end">
-                  <IoClose />
-              </div>
-              <div className="text-2xl font-bold">About {aboutField}</div>
-              <div className="text-slate-100 text-lg font-bold -mt-1">{aboutFullName}</div>
-              <div className="text-slate-200 font-medium text-center text-sm"><span className="text-slate-100 font-bold">Sources:</span> {aboutSources}</div>
-              <div className="text-slate-200 font-medium text-center text-sm"><span className="text-slate-100 font-bold">Effects:</span> {aboutEffects}</div>
-              <div className="text-slate-100 text-center font-bold">The global average is {aboutAverage}</div>
+      )}
+
+      {/* Column info modal */}
+      {about && (
+        <div className="modal-backdrop" onClick={() => setAbout(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <button className="btn-icon absolute right-3 top-3 text-xl" aria-label="Close" onClick={() => setAbout(null)}>
+              <IoClose />
+            </button>
+            <div className="flex flex-col items-center gap-2 px-4 text-center">
+              <h2 className="text-2xl font-bold">About {about[0]}</h2>
+              <p className="font-semibold text-slate-100">{about[1]}</p>
+              {about[2] && <p className="text-sm text-slate-300">{about[2]}</p>}
             </div>
-            
           </div>
-        }
-      </PageWrapper>
-    )
+        </div>
+      )}
+    </PageWrapper>
+  )
 }

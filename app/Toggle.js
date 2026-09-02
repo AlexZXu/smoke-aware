@@ -1,9 +1,17 @@
-export default function Toggle() {
+export default function Toggle({ label, checked, onChange }) {
     return (
-        <label className="inline-flex items-center cursor-pointer">
-            <input type="checkbox" value="" className="sr-only peer" />
-            <div className="relative w-11 h-6 bg-gray-200 rounded-full peer peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 dark:bg-gray-700 peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
-            <span className="ms-3 text-sm font-medium text-gray-900 dark:text-gray-300">Id</span>
-        </label>   
+        <label className="inline-flex cursor-pointer select-none items-center gap-2">
+            <span className="text-sm font-medium text-slate-300">{label}</span>
+            <span className="relative inline-flex">
+                <input
+                    type="checkbox"
+                    className="peer sr-only"
+                    checked={checked}
+                    onChange={(e) => onChange(e.target.checked)}
+                />
+                <span className="h-5 w-9 rounded-full bg-slate-700 transition-colors peer-checked:bg-sky-600 peer-focus-visible:ring-2 peer-focus-visible:ring-sky-500/60" />
+                <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white transition-transform peer-checked:translate-x-4" />
+            </span>
+        </label>
     )
 }
