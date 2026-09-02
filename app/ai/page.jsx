@@ -13,6 +13,7 @@ export default function AnalyzePage() {
     const [fileList, setFileList] = React.useState([]);
     const [messagesList, setMessagesList] = React.useState([]);
     const [sending, setSending] = React.useState(false);
+    const [threadError, setThreadError] = React.useState("");
     const messagesEndRef = React.useRef(null);
 
     React.useEffect(() => {
@@ -20,9 +21,13 @@ export default function AnalyzePage() {
             try {
                 const res = await fetch("/api/ai/create-thread")
                 const data = await res.json()
+                if (!res.ok || !data.streamId) {
+                    throw new Error(data.error || `Request failed (${res.status})`)
+                }
                 setStreamId(data.streamId)
             } catch (err) {
                 console.warn("Could not start an assistant thread", err)
+                setThreadError("The assistant is unavailable right now. Please try again later.")
             }
         }
 
@@ -63,32 +68,31 @@ export default function AnalyzePage() {
         if (message == "" || streamId == "" || sending) return
 
         setSending(true)
+        const userMessage = { type: "user", id: `user-${Date.now()}`, message }
+        setMessagesList((messageList) => [...messageList, userMessage, { type: "assistant", id: "temp", message: "" }]);
+        setCurrMessage("");
+
         try {
-            const resMessage = await fetch(`/api/ai/thread/${streamId}/create-message?message=${message}`)
-            const dataMessage = await resMessage.json()
-            const messageId = dataMessage.messageId
+            const res = await fetch(`/api/ai/thread/${streamId}/run`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ message }),
+            })
+            const data = await res.json()
+            if (!res.ok) {
+                throw new Error(data.error || `Request failed (${res.status})`)
+            }
 
-            setMessagesList((messageList) => [...messageList, { type: "user", id: messageId, message }]);
-            setCurrMessage("");
-
-            await new Promise(r => setTimeout(r, 500));
-
-            setMessagesList((messageList) => [...messageList, { type: "assistant", id: "temp", message: "" }]);
-
-            const resRun = await fetch(`/api/ai/thread/${streamId}/run?message=${messageId}`)
-            const dataRun = await resRun.json()
-            const runId = dataRun.runId
-
-            const resRetrieve = await fetch(`/api/ai/thread/${streamId}/retrieve?runId=${runId}&messageId=${messageId}`)
-            const dataRetrieve = await resRetrieve.json()
-
-            const assistantMessage = { type: "assistant", id: dataRetrieve.response.id, message: dataRetrieve.response.message }
+            const assistantMessage = { type: "assistant", id: data.response.id, message: data.response.message }
             setMessagesList((messageList) => [...messageList.slice(0, -1), assistantMessage])
 
             const currState = JSON.parse(localStorage.getItem("messageList") || "[]");
-            currState.push({ type: "user", id: messageId, message })
-            currState.push(assistantMessage)
+            currState.push(userMessage, assistantMessage)
             localStorage.setItem("messageList", JSON.stringify(currState))
+        } catch (err) {
+            console.error("Assistant request failed", err)
+            const errorMessage = { type: "assistant", id: `error-${Date.now()}`, message: "Sorry, I couldn't answer that. Please try again." }
+            setMessagesList((messageList) => [...messageList.slice(0, -1), errorMessage])
         } finally {
             setSending(false)
         }
@@ -140,7 +144,7 @@ export default function AnalyzePage() {
                     ))}
                     {messagesList.length == 0 && (
                         <div className="text-center text-lg font-semibold text-slate-500">
-                            Ask the assistant something!
+                            {threadError || "Ask the assistant something!"}
                         </div>
                     )}
                     <div ref={messagesEndRef} />
@@ -174,7 +178,7 @@ export default function AnalyzePage() {
                             rows="2"
                             className="field w-full resize-none text-base"
                         />
-                        <button className="btn btn-primary h-fit" onClick={messageAi} disabled={sending || currMessage.trim() == ""}>
+                        <button className="btn btn-primary h-fit" onClick={messageAi} disabled={sending || streamId == "" || currMessage.trim() == ""}>
                             <FaArrowUp />
                             Send
                         </button>
