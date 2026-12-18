@@ -3,7 +3,6 @@
 import PageWrapper from "@/app/PageWrapper";
 import React from "react";
 import Link from "next/link";
-import { fetchItemFromStations } from "@/app/lib/services/fetch-methods";
 import dynamic from "next/dynamic";
 import useSWR from "swr";
 import { LineChart, Line, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Label } from "recharts";
@@ -16,7 +15,7 @@ const LeafletMap = dynamic(() => import('../../LeafletMap'), {
 const days = Array.from({ length: 31 }, (_, i) => i + 1)
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthMap = Object.fromEntries(months.map((m, i) => [m, i + 1]))
-const years = Array.from({ length: 2026 - 2010 + 1 }, (_, i) => 2026 - i)
+const years = Array.from({ length: new Date().getFullYear() - 2010 + 1 }, (_, i) => new Date().getFullYear() - i)
 
 const today = new Date();
 
@@ -35,53 +34,45 @@ console.error = (...args) => {
 
 const tooltipStyle = { backgroundColor: "#0f172a", border: "1px solid #334155", borderRadius: "0.5rem", color: "#f1f5f9" }
 
-function ChartPanel({ attr, onAttrChange, attrList, unitMap, elements, data, view, className = "" }) {
+function ChartPanel({ data, view }) {
+    if (view == "graph") {
+        return (
+            <div className="h-80 w-full lg:h-full">
+                <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={data} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                        <XAxis dataKey="hour" stroke="#94a3b8" interval={1} tick={{ fontSize: 12 }}>
+                            <Label value="Hour (local standard time)" dy={12} fill="#a1a1aa" />
+                        </XAxis>
+                        <YAxis type="number" stroke="#94a3b8" tick={{ fontSize: 12 }} domain={[0, dataMax => (Math.ceil(dataMax * 1.1))]}>
+                            <Label value="PM2.5 (µg/m³)" position="insideLeft" angle={-90} style={{ textAnchor: 'middle' }} dx={2} fill="#a1a1aa" />
+                        </YAxis>
+                        <Line type="linear" dataKey="pm25" name="PM2.5" stroke="#a78bfa" strokeWidth={2} dot={{ r: 2 }} />
+                        <Tooltip contentStyle={tooltipStyle} labelFormatter={(hour) => `${hour}:00`} />
+                    </LineChart>
+                </ResponsiveContainer>
+            </div>
+        )
+    }
+
     return (
-        <div className={`flex h-80 w-full flex-col items-center gap-3 lg:h-auto lg:min-h-0 lg:flex-1 ${className}`}>
-            <select value={attr} onChange={(e) => onAttrChange(e.target.value)} className="field w-full max-w-xs capitalize">
-                {attrList.map((value) => (
-                    <option key={value} value={value.slice(value.indexOf("(") + 1, -1)} className="capitalize">{value}</option>
-                ))}
-            </select>
-            {
-                view == "graph" ?
-                <div className="min-h-0 w-full flex-1">
-                    {data.length > 0 && (
-                        <ResponsiveContainer width="100%" height="100%">
-                            <LineChart key={attr} data={data} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                                <XAxis dataKey="hour" stroke="#94a3b8" interval={1} tick={{ fontSize: 12 }}>
-                                    <Label value="Hour" dy={12} fill="#a1a1aa" />
-                                </XAxis>
-                                <YAxis type="number" stroke="#94a3b8" tick={{ fontSize: 12 }} domain={[0, dataMax => (Math.ceil(dataMax * 1.1))]}>
-                                    <Label value={unitMap[attr]} position="insideLeft" angle={-90} style={{ textAnchor: 'middle' }} dx={2} fill="#a1a1aa" />
-                                </YAxis>
-                                <Line type="monotone" dataKey={attr} stroke="#a78bfa" strokeWidth={2} dot={{ r: 2 }} />
-                                <Tooltip contentStyle={tooltipStyle} />
-                            </LineChart>
-                        </ResponsiveContainer>
-                    )}
-                </div>
-                :
-                <div className="scroll-thin min-h-0 w-full flex-1 overflow-auto rounded-lg border border-slate-800">
-                    <table className="data-table table-fixed">
-                        <thead>
-                            <tr>
-                                <th className="py-2">Hour of Day</th>
-                                <th className="py-2">{elements?.[attr]}</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {data.map((value) => (
-                                <tr key={value.hour}>
-                                    <td>{value.hour}:00</td>
-                                    <td className="font-medium text-violet-200">{value[attr]}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            }
+        <div className="scroll-thin h-full w-full overflow-auto rounded-lg border border-slate-800">
+            <table className="data-table table-fixed">
+                <thead>
+                    <tr>
+                        <th className="py-2">Hour (local standard time)</th>
+                        <th className="py-2">PM2.5 (µg/m³)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {data.map((value) => (
+                        <tr key={value.hour}>
+                            <td>{value.hour}:00</td>
+                            <td className="font-medium text-violet-200">{value.pm25}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
         </div>
     )
 }
@@ -92,50 +83,20 @@ export default function SmokeDetails({params}) {
     const day = searchParams.get('day')
     const month = searchParams.get('month')
     const year = searchParams.get('year')
-    const item = fetchItemFromStations(stationId)
 
     const [currYear, setCurrYear] = React.useState(year == null ? todayYear : year);
     const [currMonth, setCurrMonth] = React.useState(month == null ? todayMonth : months[month - 1]);
     const [currDay, setCurrDay] = React.useState(day == null ? todayDay : day);
-    const [currAttr1, setCurrAttr1] = React.useState("ECR");
-    const [currAttr2, setCurrAttr2] = React.useState("MWS");
-    const [currShowAmount, setCurrShowAmount] = React.useState(2);
     const [currView, setCurrView] = React.useState("graph");
 
     const [editedYear, setEditedYear] = React.useState(currYear);
     const [editedMonth, setEditedMonth] = React.useState(currMonth);
     const [editedDay, setEditedDay] = React.useState(currDay);
-    const [flattenedData, setFlattenedData] = React.useState([])
-    const [noDataForDate, setNoDataForDate] = React.useState(false);
 
-    const [attrList, setAttrList] = React.useState([]);
-    const [unitMap, setUnitMap] = React.useState({})
     const { data, isLoading } = useSWR(`/api/hourly/${stationId}?year=${currYear}&month=${monthMap[currMonth]}&day=${currDay}`, fetcher)
 
-    React.useEffect(() => {
-        if (isLoading || !data?.response) return;
-
-        if (data.response.hasOwnProperty("error")) {
-            setNoDataForDate(true);
-            return;
-        }
-
-        setNoDataForDate(false);
-        const typeList = Object.getOwnPropertyNames(data.response.elements)
-
-        setAttrList(typeList.map((type) => `${data.response.elements[type]} (${type})`));
-        setUnitMap(data.response.units);
-
-        const flatData = [];
-        for (let hour = 0; hour < 24; hour++) {
-            const dataPoint = { hour };
-            for (const type of typeList) {
-                dataPoint[type] = data.response.data[type][hour] != null ? Number(data.response.data[type][hour]) : null;
-            }
-            flatData.push(dataPoint);
-        }
-        setFlattenedData(flatData);
-    }, [data, isLoading])
+    const item = data?.response?.error ? undefined : data?.response
+    const hourly = (item?.hourly ?? []).map((pm25, hour) => ({ hour, pm25 }))
 
     const dateDirty = editedYear != currYear || editedMonth != currMonth || editedDay != currDay
 
@@ -150,8 +111,6 @@ export default function SmokeDetails({params}) {
         setEditedMonth(currMonth)
         setEditedDay(currDay)
     }
-
-    const chartProps = { attrList, unitMap, elements: data?.response?.elements, data: flattenedData, view: currView }
 
     return (
     <PageWrapper currType="smoke">
@@ -199,13 +158,6 @@ export default function SmokeDetails({params}) {
                 </Link>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     <div className="flex items-center gap-2">
-                        <span className="label">Graphs</span>
-                        <div className="seg">
-                            <button className={`seg-btn w-12 ${currShowAmount == 2 ? "seg-btn-active" : ""}`} onClick={() => setCurrShowAmount(2)}>2</button>
-                            <button className={`seg-btn w-12 ${currShowAmount == 1 ? "seg-btn-active" : ""}`} onClick={() => setCurrShowAmount(1)}>1</button>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-2">
                         <span className="label">View</span>
                         <div className="seg">
                             <button className={`seg-btn w-20 ${currView == "graph" ? "seg-btn-active" : ""}`} onClick={() => setCurrView("graph")}>Graph</button>
@@ -224,17 +176,12 @@ export default function SmokeDetails({params}) {
                         </div>
                     </div>
                     :
-                    noDataForDate ?
+                    hourly.length == 0 ?
                     <div className="flex h-full min-h-40 items-center justify-center text-lg font-semibold text-slate-300">
                         No data for this date.
                     </div>
                     :
-                    <div className="flex h-full flex-col gap-6 lg:flex-row lg:gap-4">
-                        <ChartPanel attr={currAttr1} onAttrChange={setCurrAttr1} {...chartProps} />
-                        {currShowAmount == 2 && (
-                            <ChartPanel attr={currAttr2} onAttrChange={setCurrAttr2} {...chartProps} className="border-t border-slate-800 pt-6 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0" />
-                        )}
-                    </div>
+                    <ChartPanel data={hourly} view={currView} />
                 }
             </div>
         </div>

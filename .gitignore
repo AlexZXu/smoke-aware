@@ -34,3 +34,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# pipeline
+/backup/
+/pipeline/cache/
+__pycache__/
+.venv/
+/data/

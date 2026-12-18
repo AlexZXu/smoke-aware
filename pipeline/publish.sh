@@ -1,0 +1,22 @@
+#!/bin/bash
+# Rebuilds the last few days and pushes them to the data branch.
+# Usage: pipeline/publish.sh <git remote url>
+# The branch is always a single commit, so three-hourly updates don't pile up in history.
+set -euo pipefail
+
+remote=$1
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+
+# Only the folders that can change are downloaded, not the whole history
+git clone --quiet --depth 1 --branch data --filter=blob:none --no-checkout "$remote" "$out"
+this_year=$(date -u +%Y)
+git -C "$out" sparse-checkout set --no-cone /index.json "/days/$this_year/" "/days/$((this_year - 1))/"
+git -C "$out" checkout --quiet data
+
+python3 -m pipeline.build --out "$out"
+
+git -C "$out" add -A
+git -C "$out" -c user.name="smoke-aware data" -c user.email="actions@users.noreply.github.com" \
+    commit --quiet --amend --reset-author -m "Data up to $(date -u +%Y-%m-%dT%H:%MZ)"
+git -C "$out" push --quiet --force-with-lease origin data

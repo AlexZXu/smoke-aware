@@ -4,13 +4,13 @@ import PageWrapper from "../../PageWrapper"
 import PageHeader from "../../PageHeader"
 import Link from "next/link"
 import React from "react"
-import { fetchAllStations } from "../../lib/services/fetch-methods"
+import useSWR from "swr"
+import { byStateAndName } from "../../lib/stations"
 import { writeSingleSmokeData } from "@/app/lib/services/file-methods"
 import { IoMdDownload, IoMdEye, IoMdClose } from "react-icons/io"
 import { parse } from "csv-parse/sync"
 
-//list of all stations fetch-methods file
-const stations = fetchAllStations();
+const fetcher = (...args) => fetch(...args).then(res => res.json())
 
 export default function FetchSmokePage() {
     const [startDate, setStartDate] = React.useState("");
@@ -23,6 +23,11 @@ export default function FetchSmokePage() {
 
     const [fileList, setFileList] = React.useState([]);
 
+    // Temporary monitors come and go, so list the ones that reported on the last day picked
+    const [year, month, day] = (endDate || new Date().toISOString().slice(0, 10)).split("-").map(Number)
+    const { data } = useSWR(`/api/day-summaries?year=${year}&month=${month}&day=${day}`, fetcher)
+    const stations = byStateAndName(Array.isArray(data?.response) ? data.response : [])
+
     const canExport = selectedId != "" && startDate != "" && endDate != "" && !exporting
 
     const dateRangeFetch = async () => {
@@ -34,10 +39,8 @@ export default function FetchSmokePage() {
         const startDateObj = new Date(startDate);
         const endDateObj = new Date(endDate);
 
-        const smokeObj = { id: station.stationId, name: station.name, lat: station.latitude, lng: station.longitude }
-
         for (var day = startDateObj; day <= endDateObj; day.setDate(day.getDate() + 1)) {
-            const res = await writeSingleSmokeData(smokeObj, day);
+            const res = await writeSingleSmokeData(station, day);
             setFileList(prevFileList => [...prevFileList, res]);
         }
         setExporting(false);
@@ -66,7 +69,7 @@ export default function FetchSmokePage() {
                         <select id="monitor" value={selectedId} onChange={(e) => setSelectedId(e.target.value)} className="field w-full sm:max-w-md">
                             <option value="" disabled>Select a smoke monitor</option>
                             {stations.map((value) => (
-                                <option key={value.stationId} value={value.stationId}>{value.name}</option>
+                                <option key={value.stationId} value={value.stationId}>{value.label}</option>
                             ))}
                         </select>
 
@@ -123,8 +126,8 @@ export default function FetchSmokePage() {
                                             {val.map((el, colIndex) => (
                                                 <td key={colIndex} className="max-w-32 truncate border border-slate-800 p-1.5">
                                                     {
-                                                        (colIndex == 5 || colIndex == 23)
-                                                            ? (rowIndex >= 2 && <a href={el} target="_blank" rel="noreferrer" className="text-sky-400 underline">Link</a>)
+                                                        el.startsWith("http")
+                                                            ? <a href={el} target="_blank" rel="noreferrer" className="text-sky-400 underline">Link</a>
                                                             : el
                                                     }
                                                 </td>
