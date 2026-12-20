@@ -7,8 +7,9 @@ import math
 import os
 import urllib.request
 from array import array
-from datetime import date, datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta
+
+from pipeline.days import day_start, hour_index
 
 BASE = os.environ.get("AIRFIRE_URL", "https://airfire-data-exports.s3.us-west-2.amazonaws.com/monitoring/v2")
 FEEDS = ["airnow", "wrcc", "airsis"]  # earlier feeds win when a monitor is in two
@@ -23,10 +24,6 @@ def clean(text):
         return NAN
     value = float(text)
     return NAN if value < FAULT else max(value, 0.0)
-
-
-def hour_index(time):
-    return int(time.timestamp()) // 3600
 
 
 def feed_url(feed, period, kind):
@@ -61,16 +58,6 @@ def load_feed(feed, period="latest"):
             series[id].append(clean(text))
         length = hour - start + 1
     return {"feed": feed, "start": start, "length": length, "monitors": monitors, "series": series}
-
-
-def day_start(day, tz_name):
-    # Days run midnight to midnight in local standard time, which is how EPA averages
-    # PM2.5. Every day then has 24 hours, including the two clock changes.
-    noon = datetime(day.year, day.month, day.day, 12, tzinfo=ZoneInfo(tz_name))
-    offset = noon.utcoffset() - noon.dst()
-    midnight = datetime(day.year, day.month, day.day, tzinfo=timezone.utc) - offset
-    # A few zones sit on a half hour. Round up so the first reading is inside the day.
-    return math.ceil(midnight.timestamp() / 3600)
 
 
 def day_values(load, id, day):

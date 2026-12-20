@@ -1,12 +1,11 @@
 # Compares our file for a day with AirNow's own hourly files, which come straight from EPA.
 # Usage: python3 -m pipeline.check_airnow --date 2026-12-17
 import argparse
-import json
 import urllib.request
 from datetime import date, datetime, timezone
 
-from pipeline.build import day_path
-from pipeline.fetch import clean, day_start, hour_index
+from pipeline.days import day_start, hour_index, read_day
+from pipeline.fetch import clean
 
 URL = "https://s3-us-west-1.amazonaws.com//files.airnowtech.org/airnow"
 
@@ -29,8 +28,7 @@ def main():
         if (cells[5] == "PM2.5"):
             theirs[cells[2]] = clean(cells[7])
 
-    with open(day_path(args.data, args.date)) as f:
-        monitors = json.load(f)["monitors"]
+    monitors = read_day(args.data, args.date)["monitors"]
    
     hour = hour_index(datetime(args.date.year, args.date.month, args.date.day, args.hour, tzinfo=timezone.utc))
     same, different = 0, []

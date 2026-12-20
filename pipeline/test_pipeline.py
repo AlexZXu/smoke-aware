@@ -5,10 +5,13 @@ import tempfile
 import unittest
 from array import array
 from datetime import date, datetime, timezone
+from importlib.util import find_spec
+from pathlib import Path
 from unittest import mock
 
-from pipeline.build import build_day
-from pipeline.fetch import clean, day_start, hour_index, load_feed
+from pipeline.build import build_day, write_day, write_json
+from pipeline.days import day_path, day_start, hour_index, read_day
+from pipeline.fetch import clean, load_feed
 
 
 def utc(*args):
@@ -64,6 +67,56 @@ class PipelineTest(unittest.TestCase):
         start = utc(2026, 1, 1, 0)
         loads = [fake_load("airnow", "here_1", start, [5] * 48), fake_load("airsis", "here_2", start, [5] * 48)]
         self.assertEqual([m["id"] for m in build_day(date(2026, 1, 1), loads)], ["here_1"])
+
+    def test_failed_feed_keeps_previous_readings(self):
+        day = date(2026, 1, 1)
+        load = fake_load("airnow", "a", utc(2026, 1, 1, 8), range(24))
+        with tempfile.TemporaryDirectory() as root:
+            write_day(root, day, [load], [{"name": "airnow", "ok": True}], "first")
+            write_day(root, day, [], [{"name": "airnow", "ok": False}], "second")
+            saved = read_day(root, day)
+        self.assertFalse(saved["sources"][0]["ok"])
+        self.assertEqual(saved["monitors"][0]["hourly"], list(range(24)))
+
+
+@unittest.skipUnless(find_spec("pyarrow"), "Parquet export requires pyarrow")
+class ExportTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.day = date(2026, 1, 1)
+        load = fake_load("airnow", "a", utc(2026, 1, 1, 8), [0, math.nan, 4])
+        self.monitors = build_day(self.day, [load])
+        self.path = day_path(self.root, self.day)
+
+    def test_export_preserves_hour_alignment_and_survives_missing_file(self):
+        import pyarrow.parquet as pq
+        from pipeline.export_pm25 import export_year
+
+        write_json(self.path, {"date": str(self.day), "monitors": self.monitors})
+        out = self.root / "pm25"
+        with mock.patch("builtins.print"):
+            export_year(self.root, out, self.day)
+        with self.assertRaises(FileNotFoundError):
+            export_year(self.root, out, date(2026, 1, 2))
+        rows = pq.read_table(out / "2026.parquet").to_pylist()
+        self.assertEqual(rows, [{**self.monitors[0], "date": self.day,
+                                 "first_hour_utc": datetime(2026, 1, 1, 8, tzinfo=timezone.utc)}])
+
+    def test_rejects_misaligned_data(self):
+        from pipeline.export_pm25 import observations
+
+        for stamp, monitors in [
+            ("2025-12-31", self.monitors),
+            (str(self.day), self.monitors * 2),
+            (str(self.day), [{**self.monitors[0], "hours": 24}]),
+            (str(self.day), [{**self.monitors[0], "hourly": [0, 4]}]),
+        ]:
+            with self.subTest(stamp=stamp, monitors=monitors):
+                write_json(self.path, {"date": stamp, "monitors": monitors})
+                with self.assertRaises(ValueError):
+                    list(observations(self.root, self.day))
 
 
 if (__name__ == "__main__"):

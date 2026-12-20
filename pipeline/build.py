@@ -8,15 +8,12 @@ import os
 import sys
 from datetime import date, datetime, timedelta, timezone
 
+from pipeline.days import day_path, read_day
 from pipeline.fetch import FEEDS, day_values, load_feed
 
 # AirFire's yearly archives start here; earlier years only have WRCC
 FIRST_YEAR = {"airnow": 2014, "wrcc": 2010, "airsis": 2014}
 RECENT_DAYS = 4  # readings arrive late, so the last few days are rebuilt every run
-
-
-def day_path(out, day):
-    return os.path.join(out, "days", str(day.year), f"{day}.json")
 
 
 def location(monitor):
@@ -102,9 +99,9 @@ def write_day(out, day, loads, sources, updated):
     failed = {s["name"] for s in sources if not s["ok"]}
     if (failed and os.path.exists(path)):
         # Keep what an earlier run got from a feed that is down now
-        with open(path) as f:
-            have = {location(m) for m in monitors}
-            monitors += [m for m in json.load(f)["monitors"] if m["feed"] in failed and location(m) not in have]
+        previous = read_day(out, day)["monitors"]
+        have = {location(m) for m in monitors}
+        monitors += [m for m in previous if m["feed"] in failed and location(m) not in have]
     monitors.sort(key=lambda m: (-m["mean"], m["id"]))
     write_json(path, {"date": str(day), "updated": updated, "sources": sources, "monitors": monitors})
     return len(monitors)
