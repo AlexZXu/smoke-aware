@@ -10,6 +10,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from pipeline.fetch import FEEDS, day_values, load_feed
 
+# AirFire's yearly archives start here; earlier years only have WRCC
+FIRST_YEAR = {"airnow": 2014, "wrcc": 2010, "airsis": 2014}
 RECENT_DAYS = 4  # readings arrive late, so the last few days are rebuilt every run
 
 
@@ -35,7 +37,8 @@ def build_monitor(load, id, values):
         "longitude": round(float(info["longitude"]), 4),
         "timezone": info["timezone"],
         "feed": load["feed"],
-        "temporary": info["deploymentType"] == "Temporary",
+        # Early AIRSIS files lack the column, and AIRSIS units are all temporary
+        "temporary": info.get("deploymentType", "Temporary") == "Temporary",
         "mean": round(sum(valid) / len(valid), 1),
         "max": round(max(valid), 1),
         "min": round(min(valid), 1),
@@ -81,6 +84,8 @@ def write_json(path, value):
 def load_period(period):
     loads, sources = [], []
     for feed in FEEDS:
+        if (period != "latest" and period < FIRST_YEAR[feed]):
+            continue
         try:
             loads.append(load_feed(feed, period))
             sources.append({"name": feed, "ok": True})

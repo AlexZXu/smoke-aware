@@ -19,9 +19,11 @@ def main():
     args = parser.parse_args()
 
     stamp = args.date.strftime("%Y%m%d")
+    
     with urllib.request.urlopen(f"{URL}/{args.date.year}/{stamp}/HourlyData_{stamp}{args.hour:02d}.dat") as res:
         lines = res.read().decode("latin-1").splitlines()
     theirs = {}
+    
     for line in lines:
         cells = line.split("|")
         if (cells[5] == "PM2.5"):
@@ -29,8 +31,10 @@ def main():
 
     with open(day_path(args.data, args.date)) as f:
         monitors = json.load(f)["monitors"]
+   
     hour = hour_index(datetime(args.date.year, args.date.month, args.date.day, args.hour, tzinfo=timezone.utc))
     same, different = 0, []
+    
     for m in monitors:
         aqsid = m["id"].split("_")[1][3:]  # drop the country prefix
         slot = hour - day_start(args.date, m["timezone"])
@@ -43,6 +47,7 @@ def main():
                 print(f"{m['name']}: ours {ours}, AirNow {theirs[aqsid]}")
         else:
             different.append((m["name"], ours, theirs[aqsid]))
+    
     print(f"{same} match, {len(different)} differ at {args.hour}:00 UTC")
     for row in different[:10]:
         print("  differs:", row)

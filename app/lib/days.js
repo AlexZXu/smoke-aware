@@ -2,8 +2,9 @@ import { readFile } from 'fs/promises'
 import path from 'path'
 import { parse } from 'csv-parse/sync'
 
-const DATA_URL = process.env.DATA_URL ?? "https://raw.githubusercontent.com/AlexZXu/smoke-aware/data"
-const LAST_WRCC_DAY = "2024-08-29"  // older days are the WRCC summaries saved in sample_data
+const DATA_URL = process.env.DATA_URL ?? "https://raw.githubusercontent.com/AlexZXu/smoke-aware-data/data"
+// AirFire has only a few WRCC monitors before 2014, fewer than the summaries saved in sample_data
+const LAST_WRCC_DAY = "2013-12-31"
 
 // Column order of the WRCC summaries, after the date
 const WRCC_TEXT = { 1: "name", 21: "LastObv", 22: "qcReportLink" }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Rebuilds the last few days and pushes them to the data branch.
-# Usage: pipeline/publish.sh <git remote url>
+# Usage: pipeline/publish.sh <git remote url of the data repo>
 # The branch is always a single commit, so three-hourly updates don't pile up in history.
 set -euo pipefail
 
