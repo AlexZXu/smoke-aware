@@ -27,6 +27,25 @@ export async function loadDay(year, month, day) {
     return key <= LAST_WRCC_DAY ? loadWrccDay(key) : loadAirfireDay(key)
 }
 
+// What the map draws besides monitors: { plumes, fires, incidents, updated, sources }.
+// null when there is no file for that day. Each of the three is null until its source has the day.
+export async function loadSmoke(year, month, day) {
+    const date = new Date(Date.UTC(year, month - 1, day))
+    if (isNaN(date) || date.getUTCDate() != day) {
+        return null
+    }
+
+    const key = date.toISOString().slice(0, 10)
+    const res = await fetch(`${DATA_URL}/smoke/${key.slice(0, 4)}/${key}.json`, { next: { revalidate: 900 } })
+    if (res.status == 404) {
+        return null
+    }
+    if (!res.ok) {
+        throw new Error(`smoke for ${key} returned ${res.status}`)
+    }
+    return res.json()
+}
+
 async function loadAirfireDay(key) {
     const res = await fetch(`${DATA_URL}/days/${key.slice(0, 4)}/${key}.json`, { next: { revalidate: 900 } })
     if (res.status == 404) {

@@ -41,7 +41,7 @@ def export_year(root, out, through):
     """Replace a year only after reading every day from January 1 through the cutoff."""
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"{through.year}.parquet"
-    ids = set()
+    spans = {}  # deployment -> [first day, last day, days with a reading]
     count = hours = 0
     day = date(through.year, 1, 1)
     with TemporaryDirectory(dir=out) as tmp:
@@ -50,7 +50,9 @@ def export_year(root, out, through):
             batch = []
             while day <= through:
                 for row in observations(root, day):
-                    ids.add(row["id"])
+                    span = spans.setdefault(row["id"], [day, day, 0])
+                    span[1] = day
+                    span[2] += 1
                     count += 1
                     hours += row["hours"]
                     batch.append(row)
@@ -60,7 +62,10 @@ def export_year(root, out, through):
                 day += timedelta(days=1)
         path.replace(target)
     missing = f"{1 - hours / (24 * count):.2%}" if count else "n/a"
-    print(through, len(ids), count, hours, missing, flush=True)
+    # A day with no reading at all has no row, so count the gaps inside each deployment's own span
+    expected = sum((last - first).days + 1 for first, last, days in spans.values())
+    silent = f"{1 - count / expected:.2%}" if count else "n/a"
+    print(through, len(spans), count, hours, missing, silent, flush=True)
 
 
 def main():
@@ -72,7 +77,7 @@ def main():
     args = parser.parse_args()
     if not 1 <= args.from_year <= args.through.year:
         parser.error("--from-year must be a valid year no later than --through")
-    print("through monitors monitor_days reported_hours missing_on_reported_days")
+    print("through monitors monitor_days reported_hours missing_on_reported_days silent_days_inside_deployments")
     for year in range(args.from_year, args.through.year + 1):
         export_year(args.data, args.out, min(date(year, 12, 31), args.through))
 
