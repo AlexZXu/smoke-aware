@@ -17,7 +17,7 @@ const fetcher = (...args) => fetch(...args).then(res => res.json())
 const days = Array.from({ length: 31 }, (_, i) => i + 1)
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const monthMap = Object.fromEntries(months.map((m, i) => [m, i + 1]))
-const years = Array.from({ length: 2026 - 2010 + 1 }, (_, i) => 2026 - i)
+const years = Array.from({ length: new Date().getFullYear() - 2010 + 1 }, (_, i) => new Date().getFullYear() - i)
 
 const today = new Date()
 const todayDay = today.getDate()
@@ -31,6 +31,10 @@ const COLUMNS = [
     key: "name", title: "Station Name",
     info: ["Station Name", "Each smoke monitor is given a unique station name.", ""],
     cells: [(item) => item.name],
+  },
+  {
+    key: "state", title: "State",
+    cells: [(item) => item.state],
   },
   {
     key: "hourly", title: "Hourly Data",
@@ -58,10 +62,15 @@ const COLUMNS = [
     cells: [(item) => item.ConcentrationMean, (item) => item.ConcentrationMax, (item) => item.ConcentrationMin],
   },
   {
+    key: "hours", title: "Hours",
+    info: ["Hours", "How many of the day's 24 hours have a reading.", "A mean from only a few hours can be far from the full day's mean."],
+    cells: [(item) => item.hours],
+  },
+  {
     key: "wind", title: "Wind",
     info: ["Wind", "Wind tracks the average velocity of the wind and the direction of the wind.", "Wind impacts the concentration of smoke and where the smoke will travel."],
     subs: ["Ave. V", "Dir."], emph: 0,
-    cells: [(item) => item.WindAvg, (item) => item.WindDir != 0 ? `${item.WindDir}°` : ""],
+    cells: [(item) => item.WindAvg, (item) => item.WindDir ? `${item.WindDir}°` : ""],
   },
   {
     key: "airtemp", title: "Air Temp", unit: "°C",
@@ -110,6 +119,11 @@ const OPTIONAL_COLUMNS = [
   { key: "lastob", label: "Last Observation" },
 ]
 
+// The newer source only reports PM2.5, so drop columns nobody filled in that day
+function hasData(col, rows) {
+  return rows.length == 0 || col.key == "hourly" || rows.some((item) => col.cells.some((cell) => !["", null, undefined, false].includes(cell(item))))
+}
+
 function InfoButton({ onClick }) {
   return (
     <button type="button" className="mr-1 align-middle text-xs text-slate-400 hover:text-white" onClick={onClick} aria-label="More information">
@@ -150,14 +164,15 @@ export default function Summary() {
     setEditedDay(currDay)
   }
 
-  const visibleColumns = COLUMNS.filter((col) => !col.toggle || shown[col.toggle])
-  const totalCells = visibleColumns.reduce((n, col) => n + col.cells.length, 0)
   const cellContext = { openDetail: setDetail }
 
   const rows = Array.isArray(data?.response) ? data.response : []
+  const failed = (data?.sources ?? []).filter((source) => !source.ok).map((source) => source.name.toUpperCase())
+  const visibleColumns = COLUMNS.filter((col) => (!col.toggle || shown[col.toggle]) && hasData(col, rows))
+  const totalCells = visibleColumns.reduce((n, col) => n + col.cells.length, 0)
   const emptyMessage =
     data?.response == "In future" ? "That date is in the future." :
-    (Array.isArray(data?.response) && data.response.length == 0) ? "No stations detecting significant wildfire smoke or no data for this day. Try another date." :
+    (Array.isArray(data?.response) && data.response.length == 0) ? "No monitor readings for this day. Try another date." :
     (!isLoading && !Array.isArray(data?.response)) ? "Could not load the summary for this day." :
     null
 
@@ -167,7 +182,7 @@ export default function Summary() {
 
       {/* Map */}
       <div className={`relative w-full shrink-0 transition-[height] duration-200 ${mapExpanded ? "h-72 sm:h-96 lg:h-2/5" : "h-40 sm:h-48 lg:h-1/6"}`}>
-        <LeafletMap data={rows} loaded={!isLoading} zoom={3} pinType="non-basic" center={[39.0902, -95.723]} />
+        <LeafletMap data={rows} loaded={!isLoading} zoom={3} pinType="non-basic" dateQuery={dateQuery} center={[39.0902, -95.723]} />
         <button className="btn btn-secondary btn-sm absolute right-3 top-3 z-10 shadow-md" onClick={() => setMapExpanded(!mapExpanded)}>
           {mapExpanded ? "Collapse map" : "Expand map"}
         </button>
@@ -203,7 +218,7 @@ export default function Summary() {
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5 sm:px-5">
           <span className="label">Show columns</span>
-          {OPTIONAL_COLUMNS.map((col) => (
+          {OPTIONAL_COLUMNS.filter((col) => hasData(COLUMNS.find((c) => c.key == col.key), rows)).map((col) => (
             <Toggle key={col.key} label={col.label} checked={shown[col.key]} onChange={(value) => setShown({ ...shown, [col.key]: value })} />
           ))}
         </div>
@@ -258,6 +273,14 @@ export default function Summary() {
           }
         </div>
       </div>
+
+      {data?.updated && (
+        <p className="text-sm text-slate-400">
+          {rows.length} monitors. Updated {data.updated.slice(11, 16)} UTC on {data.updated.slice(0, 10)}.
+          {failed.length > 0 && ` ${failed.join(" and ")} did not respond.`}
+          {" "}Days run midnight to midnight in local standard time. Data from AirNow and AirFire is preliminary.
+        </p>
+      )}
 
       {/* Station detail modal */}
       {detail && (

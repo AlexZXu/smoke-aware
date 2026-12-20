@@ -1,27 +1,12 @@
-import crypto from "crypto"
-import fetch from 'node-fetch'
-import https from 'https';
+import { loadDay } from "@/app/lib/days"
 
-const httpsAgent = new https.Agent({
-	secureOptions: crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT
-});
-
-export async function GET(req, {params}) {
-    console.log(params)
-    const id = params.stationId
+export async function GET(req, { params }) {
     const searchParams = req.nextUrl.searchParams
-    const year = searchParams.get("year");
-    const month = searchParams.get("month");
-    const day = searchParams.get("day");
+    const year = Number(searchParams.get("year"));
+    const month = Number(searchParams.get("month"));
+    const day = Number(searchParams.get("day"));
 
-    console.log(year, month, day);
-
-    const request_link = `https://wrcc.dri.edu/wea_server/getData?stn=${id}&sD=${year}-${month}-${day}&eD=${year}-${month}-${day}-23-59&units=M`
-
-    const res = await fetch(request_link, {
-        agent: httpsAgent
-    })
-
-    const data = await res.json()
-    return Response.json({response: data})
+    const { rows } = await loadDay(year, month, day)
+    const station = rows.find((row) => row.stationId == params.stationId)
+    return Response.json({ response: station ?? { error: "No data for this date" } })
 }

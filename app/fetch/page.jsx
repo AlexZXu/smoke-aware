@@ -9,20 +9,13 @@ import { IoMdDownload, IoMdEye, IoMdClose } from "react-icons/io"
 import { parse } from "csv-parse/sync"
 import JSZip from "jszip"
 
-const HOURLY_OPTIONS = [
-    { id: "concentration", label: "Concentration", field: "Concentration(ug/m3)" },
-    { id: "wind", label: "Wind Speed", field: "Wind (m/s)" },
-    { id: "temp", label: "Air Temp", field: "Temperature (Deg C)" },
-    { id: "humidity", label: "Humidity", field: "Humidity (%)" },
-]
-
 export default function FetchPage() {
     const [startDate, setStartDate] = React.useState("");
     const [endDate, setEndDate] = React.useState("");
     const [fileList, setFileList] = React.useState([]);
     const [exporting, setExporting] = React.useState(false);
 
-    const [hourlyChecked, setHourlyChecked] = React.useState({ concentration: false, wind: false, temp: false, humidity: false });
+    const [hourlyChecked, setHourlyChecked] = React.useState(false);
 
     const [tablePreviewOpened, setTablePreviewOpened] = React.useState(false);
     const [currPreviewData, setCurrPreviewData] = React.useState([]);
@@ -33,7 +26,6 @@ export default function FetchPage() {
 
     const dateRangeFetch = async () => {
         const zip = new JSZip();
-        const options = Object.fromEntries(HOURLY_OPTIONS.map((opt) => [opt.field, hourlyChecked[opt.id]]))
 
         setExporting(true);
         setFileList([]);
@@ -43,7 +35,7 @@ export default function FetchPage() {
         const endDateObj = new Date(endDate);
 
         for (var day = startDateObj; day <= endDateObj; day.setDate(day.getDate() + 1)) {
-            const res = await writeData(day, options, zip);
+            const res = await writeData(day, hourlyChecked, zip);
             setFileList(prevFileList => [...prevFileList, res]);
         }
 
@@ -88,17 +80,15 @@ export default function FetchPage() {
 
                         <span className="label">Hourly additions</span>
                         <div className="flex flex-wrap gap-x-5 gap-y-2">
-                            {HOURLY_OPTIONS.map((opt) => (
-                                <label key={opt.id} className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-100">
-                                    <input
-                                        type="checkbox"
-                                        className="h-4 w-4 rounded accent-sky-500"
-                                        checked={hourlyChecked[opt.id]}
-                                        onChange={(e) => setHourlyChecked({ ...hourlyChecked, [opt.id]: e.target.checked })}
-                                    />
-                                    {opt.label}
-                                </label>
-                            ))}
+                            <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-100">
+                                <input
+                                    type="checkbox"
+                                    className="h-4 w-4 rounded accent-sky-500"
+                                    checked={hourlyChecked}
+                                    onChange={(e) => setHourlyChecked(e.target.checked)}
+                                />
+                                Concentration
+                            </label>
                         </div>
                     </div>
 
@@ -155,8 +145,8 @@ export default function FetchPage() {
                                             {val.map((el, colIndex) => (
                                                 <td key={colIndex} className="max-w-32 truncate border border-slate-800 p-1.5">
                                                     {
-                                                        (colIndex == 5 || colIndex == 23)
-                                                            ? (rowIndex >= 2 && <a href={el} target="_blank" rel="noreferrer" className="text-sky-400 underline">Link</a>)
+                                                        el.startsWith("http")
+                                                            ? <a href={el} target="_blank" rel="noreferrer" className="text-sky-400 underline">Link</a>
                                                             : el
                                                     }
                                                 </td>

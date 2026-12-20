@@ -1,8 +1,12 @@
 /** @type {import('next').NextConfig} */
 
 const nextConfig = {
-    httpAgentOptions: {
-
+    experimental: {
+        // The WRCC summaries are read from disk, so they have to be deployed with the routes
+        outputFileTracingIncludes: {
+            '/api/day-summaries': ['./app/lib/sample_data/**'],
+            '/api/hourly/[[]stationId[]]': ['./app/lib/sample_data/**'],
+        },
     },
     async redirects() {
         return [

@@ -34,3 +34,19 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# pipeline
+/backup/
+/pipeline/cache/
+__pycache__/
+.venv/
+/data/
+
+# progress notes, screenshots and code snapshots per phase
+/progress/
+
+/app/lib/sample_data_txt
+
+PLAN.md
+/app/lib/sample_data_txt
+/app/lib/sample_data_json
