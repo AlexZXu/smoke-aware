@@ -151,6 +151,8 @@ export default function Summary() {
   const dateQuery = `day=${currDay}&month=${monthMap[currMonth]}&year=${currYear}`
 
   const { data, isLoading } = useSWR(`/api/day-summaries?year=${currYear}&month=${monthMap[currMonth]}&day=${currDay}`, fetcher)
+  const { data: smokeData } = useSWR(`/api/smoke?year=${currYear}&month=${monthMap[currMonth]}&day=${currDay}`, fetcher)
+  const smoke = smokeData?.response
 
   function onDateSubmit() {
     setCurrYear(editedYear)
@@ -182,7 +184,7 @@ export default function Summary() {
 
       {/* Map */}
       <div className={`relative w-full shrink-0 transition-[height] duration-200 ${mapExpanded ? "h-72 sm:h-96 lg:h-2/5" : "h-40 sm:h-48 lg:h-1/6"}`}>
-        <LeafletMap data={rows} loaded={!isLoading} zoom={3} pinType="non-basic" dateQuery={dateQuery} center={[39.0902, -95.723]} />
+        <LeafletMap data={rows} loaded={!isLoading} zoom={3} pinType="non-basic" dateQuery={dateQuery} smoke={smoke} center={[39.0902, -95.723]} />
         <button className="btn btn-secondary btn-sm absolute right-3 top-3 z-10 shadow-md" onClick={() => setMapExpanded(!mapExpanded)}>
           {mapExpanded ? "Collapse map" : "Expand map"}
         </button>
@@ -279,6 +281,16 @@ export default function Summary() {
           {rows.length} monitors. Updated {data.updated.slice(11, 16)} UTC on {data.updated.slice(0, 10)}.
           {failed.length > 0 && ` ${failed.join(" and ")} did not respond.`}
           {" "}Days run midnight to midnight in local standard time. Data from AirNow and AirFire is preliminary.
+        </p>
+      )}
+
+      {smoke && (
+        <p className="text-sm text-slate-400">
+          {smoke.plumes ? `Grey shading is smoke seen from satellite, darker where it is thicker (${smoke.plumes.length} outlines).` : "NOAA has not published smoke outlines for this day yet."}
+          {smoke.fires && ` Red dots are satellite fire detections (${smoke.fires.length} places).`}
+          {smoke.incidents && ` Rings are the ${smoke.incidents.length} fires and prescribed burns of 100 acres or more being managed.`}
+          {smoke.sources.some((source) => !source.ok) && ` ${smoke.sources.filter((source) => !source.ok).map((source) => source.name.replace("_", " ").toUpperCase()).join(" and ")} did not respond.`}
+          {" "}From NOAA HMS and NIFC, by UTC day.
         </p>
       )}
 

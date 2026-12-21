@@ -1,5 +1,5 @@
-# Reads hourly PM2.5 from AirFire's public exports (US Forest Service).
-# Usage: python3 -m pipeline.fetch --date 2026-12-17
+"""Read hourly PM2.5 from AirFire's public exports."""
+
 import argparse
 import csv
 import io
@@ -18,9 +18,8 @@ NAN = float("nan")
 
 
 def clean(text):
-    # Small negatives are noise around zero. AirFire's yearly files already have them
-    # set to 0 and the live file does not, so both have to come through here.
-    if (text in ("", "NA")):
+    # AirFire clips small negatives to zero only in the yearly files.
+    if text in ("", "NA"):
         return NAN
     value = float(text)
     return NAN if value < FAULT else max(value, 0.0)
@@ -37,47 +36,44 @@ def read_csv(url):
 
 
 def load_feed(feed, period="latest"):
-    # period is "latest" (about the last 10 days) or a year
     meta = read_csv(feed_url(feed, period, "meta"))
     names = next(meta)
     monitors = {row[0]: dict(zip(names, row)) for row in meta}
 
     data = read_csv(feed_url(feed, period, "data"))
     ids = next(data)[1:]
-    # series[id] has one value per hour from start, NaN where nothing was reported
-    # Yearly files can begin in November of the year before, so length comes from the file
-    series = {id: array("f") for id in ids}
+    series = {monitor_id: array("f") for monitor_id in ids}
     start, length = None, 0
     for row in data:
         hour = hour_index(datetime.fromisoformat(row[0]))
-        if (start is None):
+        if start is None:
             start = hour
         gap = hour - start - length
-        for id, text in zip(ids, row[1:], strict=True):
-            series[id].extend([NAN] * gap)
-            series[id].append(clean(text))
+        for monitor_id, text in zip(ids, row[1:], strict=True):
+            values = series[monitor_id]
+            if gap:
+                values.extend([NAN] * gap)
+            values.append(clean(text))
         length = hour - start + 1
     return {"feed": feed, "start": start, "length": length, "monitors": monitors, "series": series}
 
 
-def day_values(load, id, day):
-    first = day_start(day, load["monitors"][id]["timezone"]) - load["start"]
-    series = load["series"][id]
+def day_values(load, monitor_id, day):
+    first = day_start(day, load["monitors"][monitor_id]["timezone"]) - load["start"]
+    series = load["series"][monitor_id]
     return [series[i] if 0 <= i < load["length"] else NAN for i in range(first, first + 24)]
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", type=date.fromisoformat, default=date.today() - timedelta(days=1))
     args = parser.parse_args()
     for feed in FEEDS:
         load = load_feed(feed)
-        reporting = 0
-        for id in load["series"]:
-            if (any(not math.isnan(v) for v in day_values(load, id, args.date))):
-                reporting += 1
+        readings = (day_values(load, key, args.date) for key in load["series"])
+        reporting = sum(not all(map(math.isnan, values)) for values in readings)
         print(f"{feed}: {reporting} of {len(load['series'])} monitors reported on {args.date}")
 
 
-if (__name__ == "__main__"):
+if __name__ == "__main__":
     main()
