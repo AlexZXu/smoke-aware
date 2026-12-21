@@ -1,17 +1,39 @@
-# Preparing the training data
+# The training data
 
-Keep the site's daily JSON small. Build a separate Parquet table for each source, then join the relevant columns into one training table per experiment. Use one row per monitor, forecast issue time and target local date. An experiment can read many years as one table while replacing individual years on disk.
+Everything ends in one table, `pipeline/cache/dataset.parquet`: one row per monitor and local day with that day's PM2.5, smoke, fires and weather, tomorrow's weather, and tomorrow's PM2.5 and smoke day as targets. [TRAINING_DATASET.md](../TRAINING_DATASET.md) lists its columns and coverage. The other folders in `pipeline/cache/` are inputs to it.
 
-## Available now
-
-Point `--data` at a local checkout of the [data branch](https://github.com/AlexZXu/smoke-aware-data/tree/data) containing `days/YYYY/YYYY-MM-DD.json`. The default is `data/`. Only the offline export needs PyArrow.
+## Build it
 
 ```sh
-uv run --with pyarrow==23.0.1 python -m pipeline.export_pm25 --from-year 2018 --through 2026-12-18
-uv run --with pyarrow==23.0.1 python -m unittest discover
+run="uv run --with pyarrow==23.0.1 --with numpy==2.5.5 --with netCDF4==1.7.6 python -m"
+$run pipeline.export_pm25 --from-year 2018 --through 2026-12-18   # hourly PM2.5 from the site's daily files
+$run pipeline.export_hms  --from-year 2018 --through 2026-12-18   # NOAA smoke outlines and fire detections
+$run pipeline.labels      --through 2026-12-18                    # smoke-day label per monitor and day
+$run pipeline.dataset     --through 2026-11-30                    # weather, fires and the join: the table
+$run unittest pipeline.test_pipeline
 ```
 
-Choose the last complete local day. Each run replaces the selected years in `pipeline/cache/pm25/`, ending the final year at the inclusive cutoff. Use `--from-year 2026` to rebuild just 2026. Missing files stop the export before replacing the affected year. Keep generated files out of Git. Save versioned snapshots for scored experiments with the code revision, source checksums, coverage, cutoff and label rule.
+The first three take a few minutes each and only need rerunning for new days. `pipeline.dataset` takes about 90 seconds. It downloads any weather file it lacks (3.1 GB for 2018 to 2026) and stops with an error if a source ends before `--through`. Weather is the source that ends first: NOAA adds a month of NARR a week or so after the month closes. To extend the table, delete the current year's files in `pipeline/cache/weather/` and run it again with a later date.
+
+| Step | Reads | Writes in `pipeline/cache/` |
+|---|---|---|
+| `export_pm25` | `data/days/` from the [data branch](https://github.com/AlexZXu/smoke-aware-data/tree/data) | `pm25/` |
+| `export_hms` | NOAA's daily HMS files | `hms_smoke/`, `hms_fire/`, `hms_days/` |
+| `labels` | `pm25/`, `hms_smoke/`, `hms_days/` | `labels/` |
+| `dataset` | `pm25/`, `labels/`, `hms_fire/`, NOAA weather | `weather/`, `dataset.parquet` |
+
+## Training on it
+
+- Train on `split == "train"`, tune on `"tune"`, score once on `"test"`. The split is by the year of the day being predicted: through 2024, 2025, 2026. No random folds, because neighbouring days and monitors are nearly copies of each other.
+- Targets are `pm25_tomorrow` and `smoke_day_tomorrow`. Drop the rows where the one being trained is null.
+- Every other column is known by the end of the row's day, except the `_tomorrow` weather. In training that is what the weather turned out to be. The live model will be given a forecast for the same columns.
+- The baseline to beat is "tomorrow equals today".
+
+## The inputs
+
+### PM2.5
+
+Point `--data` at a local checkout of the data branch containing `days/YYYY/YYYY-MM-DD.json`. The default is `data/`. Choose the last complete local day. Each run replaces the selected years in `pipeline/cache/pm25/`, ending the final year at the inclusive cutoff. Use `--from-year 2026` to rebuild just 2026. Missing files stop the export before replacing the affected year. Keep generated files out of Git. Save versioned snapshots for scored experiments with the code revision, source checksums, coverage, cutoff and label rule.
 
 Each row keeps the site's full deployment `id`, local standard `date`, metadata and PM2.5 in µg/m³. Slot `i` in `hourly` starts at `first_hour_utc + i hours`. Keep all 24 slots including nulls, even across clock changes. Reindex on UTC hours before computing lags so gaps between files or deployments stay gaps. The site's daily mean is rounded and can represent just one hour.
 
@@ -67,7 +89,8 @@ Known gaps for 2018-01-01 through 2026-12-18:
 
 - No fire file on 2018-05-01, 2018-12-20, 2018-12-30, 2019-02-25, 2019-07-09 and 2019-07-10. Every day has a smoke file. Only 2018-12-31 has no outlines.
 - NOAA's fire file for 2025-05-08 stops at 19:33 UTC in the middle of a row.
-- `frp` is null for 73% of detections in 2018 and 43% in 2019, then 13% or less from 2020. Test fire power features on 2020 onward separately.
+- `frp` is null for 73% of detections in 2018 and 43% in 2019, then 13% or less from 2020. The training table leaves fire power out.
+- The satellites in the fire file change: AVHRR and MODIS Aqua stop after 2018 to 2019, MODIS Terra after 2022, NOAA-21 starts in 2024, and GOES detections grow fifteen times over in 2026. The training table counts NOAA-20 only, which is steady from October 2018.
 - Outlines are drawn from daylight images. No outline at night says nothing about smoke.
 - The archive keeps only the final version of each day. It does not show what was published by a given hour, and no snapshots are saved to find out.
 - NOAA's yearly bundles disagree with its daily files on about a third of days. Use the daily files.
@@ -80,38 +103,26 @@ uv run --with pyarrow==23.0.1 --with numpy==2.5.5 python -m pipeline.labels --th
 
 Writes `pipeline/cache/labels/YYYY.parquet`, one row per deployment and local date, from the PM2.5 and HMS tables. It takes about two minutes and 1.8 GB of memory for 2018 to 2026.
 
-- **Outline overhead** (`hms`): the thickest outline whose time stamps overlap the monitor's 24 local standard hours and whose ring contains it. 0 is none, 1 to 3 light to heavy. Null on 2023-05-12, the one day NOAA did not analyse: its file only repeats the day before.
+- **Outline overhead** (`hms`): the thickest outline whose time stamps overlap the monitor's 24 local standard hours and which contains it. An outline can have several rings, for separate patches or holes. 0 is none, 1 to 3 light to heavy. Null on 2023-05-12, the one day NOAA did not analyse: its file only repeats the day before.
 - **Normal** (`normal`, `low`, `high`, `rank`): the median, 75th and 95th percentile of the place's own smoke-free daily means within 45 days of the same date in this and earlier years, using only days before the one being labelled. `rank` is the share of those days that read below this one. A place with fewer than 30 such days is judged against every monitor in its state during 2018 to 2024 instead (`basis` is `state`).
 - **Label** (`smoke`): true with an outline overhead and a mean at or above `high`. False with no outline, or with an outline and a mean at or under `low`. Null otherwise.
 - A daily mean needs 12 of 24 hours here, fewer than the 18 for the PM2.5 target. With 18, Oregon drops out on 2020-09-10, when the whole state reported 16 hours of 250 to 800 µg/m³.
 
-Of 3,702,132 monitor days, 210,664 are smoke, 3,224,037 clear and 267,431 null. What to know before training on them:
+Of 3,702,132 monitor days, 210,661 are smoke, 3,224,059 clear and 267,412 null. What to know before training on them:
 
 - With no outline, 4.5% of days still read above `high`. Applied to days under an outline, that rate accounts for about 19% of smoke labels: 31% of those under a light outline, 11% under medium and 7% under heavy. July 4 fireworks under a light outline are one example.
 - Raising the bar to `rank >= 0.98` leaves 133,217 smoke days with about 12% expected by chance. `rank` is stored so an experiment can relabel without rebuilding.
 - In the western summer most days have a light outline overhead, so few count as smoke-free and many places fall back to the state normal.
 - The state normal uses all of 2018 to 2024, so it is not limited to earlier days.
 
-## Phase 2 and 3 strategy
+### Weather
 
-1. **Define the prediction time.** Start with a daily 00 UTC cutoff, still the previous afternoon or evening in the continental US. For example, at September 10 00 UTC, predict September 10 in California, from 08 UTC through September 11 07 UTC inclusive. Use the same window code for training and live forecasts.
-2. **Collect each source once.** Keep observation time, forecast run and valid time where applicable, and when each record first became available. The data branch replaces earlier versions, and its `updated` timestamp is a file build time. Historical replay can only approximate reporting delays. Test conservative lags and exclude inputs whose availability cannot be justified. Live inputs are not archived. The live model's scores show whether the lags were conservative enough.
-3. **Build features from information available at the cutoff.** Generate examples from deployments known then, before looking up outcomes. Aggregate each source to the prediction key before joining. Left join, assert unique keys and track missingness. A missing source must stay distinguishable from zero fires or clear skies.
-4. **Build targets separately.** Start by requiring 18 of 24 valid target hours for the PM2.5 mean, then check sensitivity to the threshold. For smoke, require both an overlapping HMS polygon and unusually high PM2.5 relative to earlier smoke-free days at that site and season. Define the anomaly threshold and a regional fallback for new monitors using training years. Leave uncertain labels null. Review Oregon in September 2020 and New York in June 2023. Target-day observations and final smoke maps belong only in the labels.
-5. **Train two pooled XGBoost models.** Use one regressor for daily mean PM2.5 and one classifier for smoke probability. Split by target date across all monitors. Train through 2024, tune and calibrate on separate chronological blocks of 2025, then evaluate once on complete 2026 dates. Report MAE, smoke precision/recall, F1, calibration and coverage by season and region.
+`pipeline.dataset` downloads these itself. `python -m pipeline.weather --through-year 2026` only downloads.
 
-### What to join
+`wind_u`, `wind_v`, `temp`, `humidity` and `pbl_height` are [NARR](https://psl.noaa.gov/data/gridded/data.narr.html) daily means from NOAA, on a 32 km grid over the US, Canada and Mexico.
 
-| Source | Storage key | First features to try |
-|---|---|---|
-| PM2.5 | Deployment and local date | 6, 24 and 72 hour means, trend, hours missing, season and position. Later add db4 bands from just the preceding 192 hours. |
-| [NOAA HMS](https://www.ospo.noaa.gov/products/land/hms.html) | Time interval and smoke polygon, or detection time and fire point | Latest known plume density, time since overlap, distance to fires and upwind fire power. Match in UTC. Clouds and publication delays limit coverage. Keep NIFC for display. |
-| [NOAA HRRR](https://registry.opendata.aws/noaa-hrrr-pds/) | Grid cell, run UTC and valid UTC | Forecast 10 m wind components, overnight minimum and afternoon maximum boundary-layer height, humidity and rain. Test predicted near-surface smoke separately. |
-
-For HRRR, pilot one month over the contiguous US before a 2021 onward backfill. Map monitor coordinates to in-domain cells once. Use the [file index](https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20240909/conus/hrrr.t18z.wrfsfcf36.grib2.idx) to fetch selected GRIB byte ranges once per lead for all locations. Extract the cells and discard the grids. Check [wind orientation](https://www.cpc.ncep.noaa.gov/products/tools/wgrib2/new_grid_winds.html) before comparing wind with the bearing to fires. Try winds aloft for longer-range transport.
-
-For the California example, the previous day's 18 UTC [48-hour cycle](https://rapidrefresh.noaa.gov/hrrr/HRRRsmoke/) covers leads 14–37. Require the files to have arrived by cutoff. Never substitute observed weather or a later run for tomorrow's forecast.
-
-### How to decide what helps
-
-Start with persistence using the last available 24 hours and a seasonal smoke rate. Add PM2.5 features, prior HMS, then compare with and without wavelets. On the same covered sites and dates, retrain the baseline and add weather, then HRRR-Smoke. Evaluate HRRR smoke alone as a smoke score since it represents wildfire particles, while monitors measure all PM2.5. Keep the broader model for places and runs without HRRR. Test that changing any later observation leaves the features unchanged.
+- Each monitor takes the nearest land point of the grid within 60 km. Thirteen monitors on Maui have no land point and take the nearest point.
+- NARR files a value under its UTC date. The table puts it on the monitor's local day of the same date.
+- `wind_speed` and `wind_dir` come from the day's mean `wind_u` and `wind_v`. NARR's components are true east and north: against ERA5 the median direction differs by under 8° at Sydney NS, Labrador City, Boston and Miami, where grid-relative winds would be 20° to 36° off.
+- NARR has no mixing height for October 2026, so `pbl_height` is null that month.
+- Rain is left out. NARR's rain files are wrong for 2025 and 2026, and NOAA's CPC gauge analysis reads far too low in parts of Canada (Regina gets under 100 mm a year).

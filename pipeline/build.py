@@ -1,33 +1,28 @@
-# Writes one JSON file per day for the site to read.
-# Usage: python3 -m pipeline.build --out data                           the last few days
-#        python3 -m pipeline.build --out data --from 2024-08-30 --to 2026-12-14   history
-import argparse
-import json
+"""Write daily monitor readings for the site."""
+
 import math
 import os
 import sys
-from datetime import date, datetime, timedelta, timezone
+from itertools import groupby
 
-from pipeline.days import day_path, read_day
+from pipeline.days import build_args, day_path, read_day, write_json
 from pipeline.fetch import FEEDS, day_values, load_feed
 
 # AirFire's yearly archives start here; earlier years only have WRCC
 FIRST_YEAR = {"airnow": 2014, "wrcc": 2010, "airsis": 2014}
-RECENT_DAYS = 4  # readings arrive late, so the last few days are rebuilt every run
 
 
 def location(monitor):
-    # ids look like <location>_<device>
-    return monitor["id"].split("_")[0]
+    return monitor["id"].partition("_")[0]
 
 
-def build_monitor(load, id, values):
-    info = load["monitors"][id]
+def build_monitor(load, monitor_id, values):
+    info = load["monitors"][monitor_id]
     hourly = [None if math.isnan(v) else round(v, 1) for v in values]
     valid = [v for v in values if not math.isnan(v)]
     return {
-        "id": id,
-        "name": info["locationName"] if info["locationName"] != "NA" else id,
+        "id": monitor_id,
+        "name": info["locationName"] if info["locationName"] != "NA" else monitor_id,
         "state": info["stateCode"],
         "country": info["countryCode"],
         "latitude": round(float(info["latitude"]), 4),
@@ -47,41 +42,29 @@ def build_monitor(load, id, values):
 def build_day(day, loads):
     monitors = {}
     for load in loads:
-        for id in load["series"]:
-            values = day_values(load, id, day)
-            if (all(math.isnan(v) for v in values)):
+        for monitor_id in load["series"]:
+            values = day_values(load, monitor_id, day)
+            if all(map(math.isnan, values)):
                 continue
-            monitor = build_monitor(load, id, values)
-            # Yearly files stop partway through Dec 31, so the last days are split over two files
-            seen = monitors.get(id)
-            if (seen):
-                merged = [a if a is not None else b for a, b in zip(seen["hourly"], monitor["hourly"])]
-                monitor = build_monitor(load, id, [math.nan if v is None else v for v in merged])
-            monitors[id] = monitor
+            # Year-end days can span two archives. Keep the first reading for each hour.
+            if monitor_id in monitors:
+                previous = monitors[monitor_id]["hourly"]
+                values = [old if old is not None else round(new, 1) for old, new in zip(previous, values)]
+            monitors[monitor_id] = build_monitor(load, monitor_id, values)
 
-    # The same instrument can be in AirNow and in its own feed
-    feeds_at = {}
+    preferred = {}
     for monitor in monitors.values():
-        feeds_at.setdefault(location(monitor), set()).add(monitor["feed"])
-    keep = []
-    for monitor in monitors.values():
-        first = min(feeds_at[location(monitor)], key=FEEDS.index)
-        if (monitor["feed"] == first):
-            keep.append(monitor)
-    return keep
-
-
-def write_json(path, value):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".part", "w") as f:
-        json.dump(value, f, separators=(",", ":"), ensure_ascii=False)
-    os.replace(path + ".part", path)
+        place = location(monitor)
+        feed = monitor["feed"]
+        if place not in preferred or FEEDS.index(feed) < FEEDS.index(preferred[place]):
+            preferred[place] = feed
+    return [m for m in monitors.values() if m["feed"] == preferred[location(m)]]
 
 
 def load_period(period):
     loads, sources = [], []
     for feed in FEEDS:
-        if (period != "latest" and period < FIRST_YEAR[feed]):
+        if period != "latest" and period < FIRST_YEAR[feed]:
             continue
         try:
             loads.append(load_feed(feed, period))
@@ -97,7 +80,7 @@ def write_day(out, day, loads, sources, updated):
     path = day_path(out, day)
     monitors = build_day(day, loads)
     failed = {s["name"] for s in sources if not s["ok"]}
-    if (failed and os.path.exists(path)):
+    if failed and os.path.exists(path):
         # Keep what an earlier run got from a feed that is down now
         previous = read_day(out, day)["monitors"]
         have = {location(m) for m in monitors}
@@ -107,43 +90,40 @@ def write_day(out, day, loads, sources, updated):
     return len(monitors)
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default="data")
-    parser.add_argument("--from", dest="first", type=date.fromisoformat)
-    parser.add_argument("--to", dest="last", type=date.fromisoformat)
-    args = parser.parse_args()
-    now = datetime.now(timezone.utc)
-    updated = now.strftime("%Y-%m-%dT%H:%MZ")
+def load_archive(year):
+    loads, sources = load_period(year)
+    if not all(source["ok"] for source in sources):
+        sys.exit(f"history for {year} is incomplete, stopping")
+    return loads, sources
 
-    if (args.first):
-        last = args.last or now.date()
-        periods = range(args.first.year, min(last.year + 1, now.year) + 1)
-        loaded = {}
-        day = args.first
-        while (day <= last):
-            for year in (day.year, day.year + 1):
-                if (year in periods and year not in loaded):
-                    loaded[year] = load_period(year)
-                    if (not all(s["ok"] for s in loaded[year][1])):
-                        sys.exit(f"history for {year} is incomplete, stopping")
-            loaded.pop(day.year - 1, None)
-            near_end = day.month == 12 and day.day >= 30
-            loads = [l for y in loaded if y == day.year or near_end for l in loaded[y][0]]
-            count = write_day(args.out, day, loads, loaded[day.year][1], updated)
-            if (day.day == 1):
+
+def write_history(args):
+    following = None
+    for year, days in groupby(args.days, key=lambda day: day.year):
+        loads, sources = following or load_archive(year)
+        following = load_archive(year + 1) if year < args.today.year else None
+        for day in days:
+            crosses_archive = day.month == 12 and day.day >= 30
+            feeds = loads + following[0] if crosses_archive and following else loads
+            count = write_day(args.out, day, feeds, sources, args.updated)
+            if day.day == 1:
                 print(f"{day}: {count} monitors", flush=True)
-            day += timedelta(days=1)
-        return
+
+
+def main():
+    args = build_args(__doc__)
+    if args.first:
+        return write_history(args)
 
     loads, sources = load_period("latest")
-    if (not loads):
+    if not loads:
         sys.exit("every feed failed, nothing written")
-    for back in range(RECENT_DAYS):
-        day = now.date() - timedelta(days=back)
-        print(f"{day}: {write_day(args.out, day, loads, sources, updated)} monitors")
-    write_json(os.path.join(args.out, "index.json"), {"latest": str(now.date()), "updated": updated, "sources": sources})
+    for day in args.days:
+        count = write_day(args.out, day, loads, sources, args.updated)
+        print(f"{day}: {count} monitors")
+    index = {"latest": str(args.today), "updated": args.updated, "sources": sources}
+    write_json(os.path.join(args.out, "index.json"), index)
 
 
-if (__name__ == "__main__"):
+if __name__ == "__main__":
     main()

@@ -14,9 +14,9 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest import mock
 
-from pipeline.build import build_day, write_day, write_json
+from pipeline.build import build_day, write_day
 from pipeline.build_smoke import build_fires, smoke_path, write_smoke_day
-from pipeline.days import day_path, day_start, hour_index, read_day
+from pipeline.days import day_path, day_start, hour_index, read_day, write_json
 from pipeline.fetch import clean, load_feed
 from pipeline.hms import read_fires, read_smoke
 
@@ -96,6 +96,23 @@ class PipelineTest(unittest.TestCase):
         second = fake_load("airnow", "a", utc(2026, 1, 1, 0), [3] * 24)
         day = build_day(date(2025, 12, 31), [first, second])[0]
         self.assertEqual(day["hourly"], [1] * 16 + [3] * 8)
+
+    def test_history_merges_archives_and_reuses_next_year(self):
+        from pipeline.build import main
+
+        first = fake_load("airnow", "a", utc(2023, 12, 31, 8), [1] * 16)
+        second = fake_load("airnow", "a", utc(2024, 1, 1, 0), [3] * 32)
+        sources = [{"name": "airnow", "ok": True}]
+        with tempfile.TemporaryDirectory() as root:
+            args = ["build", "--out", root, "--from", "2023-12-31", "--to", "2024-01-01"]
+            archives = {2023: [first], 2024: [second], 2025: []}
+            with mock.patch("sys.argv", args), mock.patch("builtins.print"), mock.patch(
+                "pipeline.build.load_period", side_effect=lambda year: (archives[year], sources)
+            ) as load:
+                main()
+            self.assertEqual(read_day(root, date(2023, 12, 31))["monitors"][0]["hourly"], [1] * 16 + [3] * 8)
+            self.assertEqual(read_day(root, date(2024, 1, 1))["monitors"][0]["hourly"], [3] * 24)
+            self.assertEqual(load.call_args_list.count(mock.call(2024)), 1)
 
     def test_same_place_in_two_feeds_is_kept_once(self):
         start = utc(2026, 1, 1, 0)
@@ -181,6 +198,7 @@ class ExportTest(unittest.TestCase):
 
     def test_export_preserves_hour_alignment_and_survives_missing_file(self):
         import pyarrow.parquet as pq
+
         from pipeline.export_pm25 import export_year
 
         write_json(self.path, {"date": str(self.day), "monitors": self.monitors})
@@ -209,6 +227,7 @@ class ExportTest(unittest.TestCase):
 
     def test_hms_export_keeps_days_without_a_file_apart_from_empty_ones(self):
         import pyarrow.parquet as pq
+
         from pipeline.export_hms import export_year
 
         square = [[-120.5, 40.0], [-120.5, 41.0], [-119.5, 41.0], [-120.5, 40.0]]
@@ -217,7 +236,7 @@ class ExportTest(unittest.TestCase):
         self.addCleanup(missing.close)
 
         def smoke(day):
-            if (day.day == 2):
+            if day.day == 2:
                 raise missing
             return plume if day.day == 1 else []
 
@@ -259,11 +278,23 @@ class LabelTest(unittest.TestCase):
         np = self.np
         # A light outline drawn from hours 100 to 102 and a heavy one stamped with the single hour 130
         outlines = {"start": np.array([100, 130]), "end": np.array([102, 130]), "level": np.array([1, 3], dtype=np.int8),
-                    "rings": [self.square, self.square], "box": np.array([[0, 2, 0, 2], [0, 2, 0, 2]])}
+                    "rings": [[self.square], [self.square]], "box": np.array([[0, 2, 0, 2], [0, 2, 0, 2]])}
         x, y = np.array([1.0, 5.0]), np.array([1.0, 5.0])
         self.assertEqual(overhead(outlines, 90, x, y).tolist(), [1, 0])
         self.assertEqual(overhead(outlines, 107, x, y).tolist(), [3, 0])
         self.assertEqual(overhead(outlines, 131, x, y).tolist(), [0, 0])
+
+    def test_outline_with_a_hole_and_a_second_patch(self):
+        from pipeline.labels import overhead
+
+        np = self.np
+        hole = np.array([[0.5, 0.5], [1.5, 0.5], [1.5, 1.5], [0.5, 1.5], [0.5, 0.5]])
+        patch = self.square + 10
+        outlines = {"start": np.array([100]), "end": np.array([102]), "level": np.array([2], dtype=np.int8),
+                    "rings": [[self.square, hole, patch]], "box": np.array([[0, 12, 0, 12]])}
+        # In the hole, in the solid part, in the second patch, between the two
+        x, y = np.array([1.0, 0.25, 11.0, 5.0]), np.array([1.0, 0.25, 11.0, 5.0])
+        self.assertEqual(overhead(outlines, 90, x, y).tolist(), [0, 2, 2, 0])
 
     def test_normal_uses_only_earlier_smoke_free_days(self):
         from pipeline.labels import MIN_DAYS, own_normals
@@ -291,6 +322,29 @@ class LabelTest(unittest.TestCase):
         self.assertIsNone(normals[-2])
         self.assertEqual(float(normals[-1][0]), 4.0)
 
+    def test_state_normal_uses_only_clear_training_days(self):
+        import pyarrow as pa
+
+        from pipeline.labels import MIN_STATE_DAYS, seasonal_normals
+
+        np = self.np
+        count = MIN_STATE_DAYS + 2
+        table = pa.table({
+            "id": [f"site{i}_1" for i in range(count)],
+            "date": [date(2024, 12, 31)] * (count - 1) + [date(2025, 1, 1)],
+            "state": ["CA"] * count,
+        })
+        means = np.arange(count, dtype=np.float32)
+        levels = np.zeros(count, dtype=np.int8)
+        levels[-2] = 1
+        normals, basis = seasonal_normals(table, means, levels)
+        self.assertEqual(basis[-1], "state")
+        self.assertEqual(normals[-1].tolist(), [149, 224, 284, 1])
+
+        levels[0] = 1
+        _, basis = seasonal_normals(table, means, levels)
+        self.assertIsNone(basis[-1])
+
     def test_label(self):
         from pipeline.labels import label
 
@@ -304,5 +358,112 @@ class LabelTest(unittest.TestCase):
         self.assertIsNone(label(12, 2, normal))
 
 
-if (__name__ == "__main__"):
+@unittest.skipUnless(find_spec("pyarrow") and find_spec("numpy"), "the dataset requires pyarrow and numpy")
+class DatasetTest(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+        self.np = np
+
+    def test_wind_direction_is_where_it_blows_from(self):
+        from pipeline.weather import wind
+
+        np = self.np
+        # Air moving east is a west wind, air moving south a north wind
+        speed, direction = wind(np.array([5.0, 0.0, -3.0]), np.array([0.0, -2.0, -4.0]))
+        self.assertEqual(speed.tolist(), [5.0, 2.0, 5.0])
+        self.assertEqual([round(d, 1) for d in direction.tolist()], [270.0, 0.0, 36.9])
+
+    def test_nearest_grid_point_and_edge_of_grid(self):
+        from pipeline.weather import nearest_cells
+
+        np = self.np
+        grid_lat, grid_lon = np.meshgrid(np.array([40.0, 40.3, 40.6]), np.array([-100.0, -99.6]), indexing="ij")
+        land = np.ones((3, 2), dtype=bool)
+        rows, cols, near = nearest_cells(grid_lat, grid_lon, land, np.array([40.25, 20.0]), np.array([-99.7, -160.0]))
+        self.assertEqual((rows[0], cols[0], near.tolist()), (1, 1, [True, False]))
+        # When the closest point is sea, the closest land point is used.
+        # A grid that counts longitude from 0 to 360 finds the same point.
+        land[1, 1] = False
+        rows, cols, near = nearest_cells(grid_lat, grid_lon + 360, land, np.array([40.25]), np.array([-99.7]))
+        self.assertEqual((rows[0], cols[0], near[0]), (1, 0, True))
+        # With no land near, as on a small island, the closest point is used after all
+        rows, cols, near = nearest_cells(grid_lat, grid_lon, np.zeros((3, 2), dtype=bool), np.array([40.25]), np.array([-99.7]))
+        self.assertEqual((rows[0], cols[0], near[0]), (1, 1, True))
+
+    def test_fires_are_counted_once_per_cell(self):
+        from pipeline.dataset import fire_cells
+
+        np = self.np
+        lon, lat = fire_cells(np.array([-120.01, -120.04, -119.52]), np.array([40.02, 39.98, 40.0]))
+        self.assertEqual([round(float(v), 1) for v in lon], [-120.0, -119.5])
+        self.assertEqual([round(float(v), 1) for v in lat], [40.0, 40.0])
+
+    def test_fire_distance_counts_and_upwind(self):
+        from pipeline.dataset import CAP, fire_features
+
+        np = self.np
+        lat, lon = np.array([40.0, 40.0, 0.0], dtype=np.float32), np.array([-100.0, -100.0, -100.0], dtype=np.float32)
+        # One fire half a degree north of the first two monitors and one three degrees east
+        fire_lat, fire_lon = np.array([40.5, 40.0], dtype=np.float32), np.array([-100.0, -97.0], dtype=np.float32)
+        north = (np.array([0, 0, 0], dtype=np.float32), np.array([-5, 5, -5], dtype=np.float32))  # from the north, from the south
+        east = (np.array([-5, np.nan, -5], dtype=np.float32), np.array([0, 0, 0], dtype=np.float32))
+        nearest, near, far, upwind, upwind_east = fire_features(lat, lon, [north, east], fire_lat, fire_lon)
+        self.assertAlmostEqual(float(nearest[0]), 55.6, places=1)
+        self.assertEqual(float(nearest[2]), CAP)
+        self.assertEqual((near.tolist(), far.tolist()), ([1, 1, 0], [2, 2, 0]))
+        self.assertEqual(upwind.tolist(), [1, 0, 0])
+        self.assertEqual(upwind_east[0], 1)
+        self.assertTrue(np.isnan(upwind_east[1]))
+        # A fire 1,000 km north is past the 500 km count but within reach of a north wind
+        distant = fire_features(lat[:1], lon[:1], [(north[0][:1], north[1][:1])], np.array([49.0], dtype=np.float32), fire_lon[:1])
+        self.assertEqual(distant[:, 0].tolist(), [CAP, 0, 0, 1])
+        # No fires anywhere that day is zero fires, not unknown
+        self.assertEqual(fire_features(lat, lon, [north], fire_lat[:0], fire_lon[:0])[:3].tolist(), [[CAP] * 3, [0] * 3, [0] * 3])
+
+    def test_cutoff_keeps_targets_and_splits_by_tomorrow(self):
+        import pyarrow as pa
+
+        from pipeline.dataset import add_targets
+
+        table = pa.table({
+            "id": ["a"] * 4,
+            "date": [date(2024, 12, 30), date(2024, 12, 31), date(2025, 12, 31), date(2026, 1, 1)],
+            "pm25": [3.0, 4.0, 5.0, 6.0],
+            "smoke_day": [True, False, None, True],
+        })
+        rows = add_targets(table, date(2025, 12, 31))
+        self.assertEqual(rows["split"].to_pylist(), ["train", "tune", "test"])
+        self.assertEqual(rows["pm25_tomorrow"].to_pylist(), [4.0, None, 6.0])
+        self.assertEqual(rows["smoke_day_tomorrow"].to_pylist(), [False, None, True])
+        self.assertEqual(rows["pm25_yesterday"].to_pylist(), [None, 3.0, None])
+
+    def test_weather_follows_calendar_even_when_monitor_is_silent(self):
+        from pipeline.weather import daily_columns
+
+        np = self.np
+        days = np.array([1, 3])
+        coords = np.zeros(2)
+        weather = np.arange(1, 4), {"temp": np.array([[10.0], [20.0], [30.0]])}
+        with mock.patch("pipeline.weather.sample", return_value=weather), mock.patch("builtins.print"):
+            values = daily_columns(None, [], days, coords, coords)
+            with self.assertRaisesRegex(ValueError, "weather covers"):
+                daily_columns(None, [], days + 1, coords, coords)
+        self.assertEqual(values["temp"].tolist(), [10, 30])
+        np.testing.assert_equal(values["temp_tomorrow"], [20, np.nan])
+
+    def test_tomorrow_skips_silent_days_and_other_monitors(self):
+        from pipeline.dataset import neighbours, shifted
+
+        np = self.np
+        # Monitor 0 reports days 10, 11 and 13. Monitor 1 reports day 12.
+        code, day = np.array([0, 1, 0, 0]), np.array([10, 12, 11, 13])
+        tomorrow, yesterday = neighbours(code, day)
+        self.assertEqual((tomorrow.tolist(), yesterday.tolist()), ([2, -1, -1, -1], [-1, -1, 0, -1]))
+        values = shifted(np.array([1.0, 2.0, 3.0, 4.0]), tomorrow)
+        self.assertEqual(values.to_pylist(), [3.0, None, None, None])
+        with self.assertRaises(ValueError):
+            neighbours(np.array([0, 0]), np.array([10, 10]))
+
+
+if __name__ == "__main__":
     unittest.main()

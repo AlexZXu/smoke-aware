@@ -1,0 +1,10 @@
+# Data pipeline (pipeline/). Same pins as the uv commands in pipeline/README.md.
+pyarrow==23.0.1
+numpy==2.5.5
+netCDF4==1.7.6
+
+# app/lib/services/fileconverter.py
+csv2pdf
+pandas
+pdfkit
+requests

@@ -1,253 +1,231 @@
-# Labels every monitor and day as a smoke day or not, from the PM2.5 and HMS smoke tables.
-# A smoke day needs both: an HMS outline over the monitor during its local day, and a daily
-# mean well above what that place normally reads in that season on days without an outline.
-# Usage: uv run --with pyarrow==23.0.1 --with numpy==2.3.5 python -m pipeline.labels --through 2026-12-18
-import argparse
-from collections import Counter
-from datetime import date, timedelta
-from pathlib import Path
+"""Label monitor days using smoke overhead and seasonal PM2.5 levels."""
+
+from collections import Counter, defaultdict
+from datetime import date
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from pipeline.days import hour_index
 from pipeline.hms import DENSITIES
+from pipeline.tables import codes, ordinals, parse_years
 
-# Hours of 24 for a daily mean to count here. The model's PM2.5 target asks for 18, but that
-# drops Oregon on 2020-09-10, when the whole state reported 16 hours of 250 to 800 ug/m3.
 MIN_HOURS = 12
-SEASON = 45  # days either side of the same date in this and earlier years
-MIN_DAYS = 30  # smoke-free days in the season before a place has its own normal
-HIGH = 0.95  # a smoke day reads above this share of the place's smoke-free days
-LOW = 0.75  # with an outline overhead but a reading under this share, the smoke stayed aloft
-FALLBACK_YEARS = range(2018, 2025)  # the training years, for places too new to have a normal
-
-SCHEMA = pa.schema([
-    ("date", pa.date32()), ("id", pa.string()), ("state", pa.string()), ("country", pa.string()),
-    ("latitude", pa.float64()), ("longitude", pa.float64()),
-    ("hours", pa.int8()), ("mean", pa.float32()),  # mean is null under MIN_HOURS
-    ("hms", pa.int8()),  # 0 no outline, 1 light, 2 medium, 3 heavy, null when NOAA has no analysis
-    ("normal", pa.float32()), ("low", pa.float32()), ("high", pa.float32()),  # smoke-free median, LOW and HIGH
-    ("rank", pa.float32()),  # share of those smoke-free days that read below this day
-    ("basis", pa.string()),  # "own" or "state": whose smoke-free days the three came from
-    ("smoke", pa.bool_()),  # null when it cannot be told
-])
+SEASON_DAYS = 45
+MIN_DAYS = 30
+MIN_STATE_DAYS = 10 * MIN_DAYS
+FALLBACK_YEARS = range(2018, 2025)
+PERCENTILES = (0.5, 0.75, 0.95)
+MONITOR_COLUMNS = ["date", "id", "state", "country", "latitude", "longitude", "hours"]
+NORMAL_COLUMNS = ["normal", "low", "high", "rank"]
 
 
 def inside(ring, x, y):
-    # Which of the points (x, y) are inside the ring. A point is inside when a line drawn
-    # east from it crosses the ring an odd number of times.
-    x1, y1 = ring[:-1, 0][:, None], ring[:-1, 1][:, None]
-    x2, y2 = ring[1:, 0][:, None], ring[1:, 1][:, None]
+    """A ray east from an interior point crosses the boundary an odd number of times."""
+    x1, y1 = ring[:-1].T[:, :, None]
+    x2, y2 = ring[1:].T[:, :, None]
     with np.errstate(divide="ignore", invalid="ignore"):
         crosses = ((y1 > y) != (y2 > y)) & (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)
-    return crosses.sum(axis=0) % 2 == 1
-
-
-def hours(times):
-    # Whole hours since 1970 for a list of datetimes
-    return np.array([int(t.timestamp()) // 3600 for t in times], dtype=np.int64)
+    return np.logical_xor.reduce(crosses, axis=0)
 
 
 def load_outlines(cache, years):
-    outlines = []
+    starts, ends, levels, rings, boxes = [], [], [], [], []
+    analysed = set()
     for year in years:
-        outlines += pq.read_table(cache / "hms_smoke" / f"{year}.parquet").to_pylist()
-    rings = [np.array(o["rings"][0]) for o in outlines]
+        coverage = pq.read_table(cache / "hms_days" / f"{year}.parquet").to_pylist()
+        published = {row["date"] for row in coverage if row["smoke"] is not None}
+        analysed.update(row["date"] for row in coverage if row["smoke"] == 0)
+        outlines = pq.read_table(cache / "hms_smoke" / f"{year}.parquet")
+        for outline in outlines.to_pylist():
+            # Some files repeat only the previous day's analysis.
+            day = outline["date"]
+            if day in published and outline["start"].date() >= day:
+                analysed.add(day)
+            starts.append(hour_index(outline["start"]))
+            ends.append(hour_index(outline["end"]))
+            levels.append(DENSITIES.index(outline["density"]) + 1)
+            parts = [np.asarray(ring) for ring in outline["rings"]]
+            rings.append(parts)
+            lon, lat = np.concatenate(parts).T
+            boxes.append((lon.min(), lon.max(), lat.min(), lat.max()))
     return {
-        "start": hours([o["start"] for o in outlines]),
-        "end": hours([o["end"] for o in outlines]),
-        "level": np.array([DENSITIES.index(o["density"]) + 1 for o in outlines], dtype=np.int8),
+        "start": np.array(starts),
+        "end": np.array(ends),
+        "level": np.array(levels, dtype=np.int8),
         "rings": rings,
-        "box": np.array([[r[:, 0].min(), r[:, 0].max(), r[:, 1].min(), r[:, 1].max()] for r in rings]),
-    }
-
-
-def analysed_days(cache, years):
-    # Days NOAA's analysts covered. A day with no file is not one, and neither is a file that
-    # only repeats outlines stamped before its own day, as 2023-05-12 does.
-    days = set()
-    for year in years:
-        counts = {row["date"]: row["smoke"] for row in pq.read_table(cache / "hms_days" / f"{year}.parquet").to_pylist()}
-        fresh = Counter()
-        smoke = pq.read_table(cache / "hms_smoke" / f"{year}.parquet", columns=["date", "start"]).to_pylist()
-        for outline in smoke:
-            fresh[outline["date"]] += outline["start"].date() >= outline["date"]
-        days |= {day for day, count in counts.items() if count is not None and (count == 0 or fresh[day])}
-    return days
+        "box": np.array(boxes),
+    }, analysed
 
 
 def overhead(outlines, first_hour, x, y):
-    # The thickest outline over each point during the 24 hours from first_hour, 0 for none.
-    # Outlines are stamped with the span of images they were drawn from, sometimes a single moment.
     level = np.zeros(len(x), dtype=np.int8)
-    during = np.flatnonzero((outlines["start"] < first_hour + 24) & (outlines["end"] >= first_hour))
-    for i in during:
+    overlaps = (outlines["start"] < first_hour + 24) & (outlines["end"] >= first_hour)
+    for i in np.flatnonzero(overlaps):
         west, east, south, north = outlines["box"][i]
         near = np.flatnonzero((x >= west) & (x <= east) & (y >= south) & (y <= north))
-        if (len(near)):
-            hit = near[inside(outlines["rings"][i], x[near], y[near])]
-            level[hit] = np.maximum(level[hit], outlines["level"][i])
+        if not len(near):
+            continue
+        # Odd parity across rings excludes holes and includes separate patches.
+        hits = [inside(ring, x[near], y[near]) for ring in outlines["rings"][i]]
+        covered = near[np.logical_xor.reduce(hits)]
+        level[covered] = np.maximum(level[covered], outlines["level"][i])
     return level
 
 
+def smoke_levels(table, cache, years):
+    outlines, analysed = load_outlines(cache, years)
+    first_hour = table["first_hour_utc"].cast(pa.int64()).to_numpy() // 3_600_000
+    lon, lat = table["longitude"].to_numpy(), table["latitude"].to_numpy()
+    days = ordinals(table["date"])
+    order = np.lexsort((first_hour, days))
+    changes = (np.diff(days[order]) != 0) | (np.diff(first_hour[order]) != 0)
+    levels = np.full(len(table), -1, dtype=np.int8)
+    for rows in np.split(order, np.flatnonzero(changes) + 1):
+        if len(rows) and date.fromordinal(int(days[rows[0]])) in analysed:
+            levels[rows] = overhead(outlines, first_hour[rows[0]], lon[rows], lat[rows])
+    return levels
+
+
 def season_window(days, day):
-    # For each earlier year and this one, the positions in the sorted array days that fall
-    # within SEASON days of the same date and before day itself
-    spans = []
-    for back in range(day.year - date.fromordinal(int(days[0])).year + 1):
-        centre = day - timedelta(days=round(365.25 * back))
-        first = np.searchsorted(days, centre.toordinal() - SEASON)
-        last = np.searchsorted(days, min(centre.toordinal() + SEASON + 1, day.toordinal()))
-        if (last > first):
-            spans.append((first, last))
-    return spans
+    """Slices of earlier observations within 45 days of this season in each year."""
+    first_year = date.fromordinal(int(days[0])).year
+    for years_back in range(day.year - first_year + 1):
+        centre = day.toordinal() - round(365.25 * years_back)
+        start = days.searchsorted(centre - SEASON_DAYS)
+        stop = days.searchsorted(min(centre + SEASON_DAYS + 1, day.toordinal()))
+        if start < stop:
+            yield slice(start, stop)
 
 
-def quantiles(values, mean=np.nan):
-    # Median, LOW and HIGH of values, and the share of them below mean
-    values = np.sort(values)
-    return [values[int(q * (len(values) - 1))] for q in (0.5, LOW, HIGH)] + [np.searchsorted(values, mean) / len(values)]
+def quantiles(sorted_means, mean):
+    last = len(sorted_means) - 1
+    thresholds = [sorted_means[int(q * last)] for q in PERCENTILES]
+    rank = sorted_means.searchsorted(mean) / len(sorted_means) if not np.isnan(mean) else np.nan
+    return [*thresholds, rank]
 
 
 def own_normals(days, means, free):
-    # days, means and free are one place's days in date order. For each day returns the
-    # median, LOW and HIGH of earlier smoke-free days in the same season and the day's rank
-    # among them, or None.
     free_days, free_means = days[free], means[free]
+    if len(free_days) < MIN_DAYS:
+        return [None] * len(days)
     normals = []
     for day, mean in zip(days, means):
-        spans = season_window(free_days, date.fromordinal(int(day))) if len(free_days) else []
-        if (sum(last - first for first, last in spans) < MIN_DAYS):
+        windows = season_window(free_days, date.fromordinal(int(day)))
+        samples = [free_means[window] for window in windows]
+        if sum(map(len, samples)) < MIN_DAYS:
             normals.append(None)
-            continue
-        normals.append(quantiles(np.concatenate([free_means[first:last] for first, last in spans]), mean))
+        else:
+            normals.append(quantiles(np.sort(np.concatenate(samples)), mean))
     return normals
 
 
-def state_normals(states, days, means):
-    # For each state and day of the year, every smoke-free reading of every monitor in the
-    # state during the training years, sorted. Used where a place has no history.
-    # The three arguments list those smoke-free days.
-    pooled = {}
-    for state, day, mean in zip(states, days, means):
-        day = date.fromordinal(int(day))
-        if (day.year in FALLBACK_YEARS):
-            pooled.setdefault(state, [[] for _ in range(366)])[day.timetuple().tm_yday - 1].append(mean)
+def state_normals(states, day_of_year, means):
+    pooled = defaultdict(list)
+    for state, day, mean in zip(states, day_of_year, means):
+        pooled[state, day].append(mean)
+
     normals = {}
-    for state, by_day in pooled.items():
-        normals[state] = []
-        for i in range(366):
-            window = [m for offset in range(-SEASON, SEASON + 1) for m in by_day[(i + offset) % 366]]
-            normals[state].append(np.sort(np.array(window, dtype=np.float32)) if len(window) >= 10 * MIN_DAYS else None)
+    for state in np.unique(states):
+        for day in range(366):
+            season = range(day - SEASON_DAYS, day + SEASON_DAYS + 1)
+            samples = [mean for index in season for mean in pooled[state, index % 366]]
+            if len(samples) >= MIN_STATE_DAYS:
+                normals[state, day] = np.sort(np.asarray(samples, dtype=np.float32))
     return normals
+
+
+def seasonal_normals(table, means, levels):
+    free = (levels == 0) & ~np.isnan(means)
+    days = ordinals(table["date"])
+    day_of_year = pc.day_of_year(table["date"]).to_numpy() - 1
+    states = codes(table["state"])
+    training = free & np.isin(pc.year(table["date"]).to_numpy(), FALLBACK_YEARS)
+    fallback = state_normals(states[training], day_of_year[training], means[training])
+
+    locations = pc.list_element(pc.split_pattern(table["id"], pattern="_", max_splits=1), 0)
+    places = codes(locations)
+    order = np.lexsort((days, places))
+    normals = np.full((len(table), len(NORMAL_COLUMNS)), np.nan, dtype=np.float32)
+    basis = np.full(len(table), None, dtype=object)
+    for rows in np.split(order, np.flatnonzero(np.diff(places[order])) + 1):
+        local = own_normals(days[rows], means[rows], free[rows])
+        for i, normal in zip(rows, local):
+            if normal is not None:
+                normals[i], basis[i] = normal, "own"
+                continue
+            samples = fallback.get((states[i], day_of_year[i]))
+            if samples is not None:
+                normals[i], basis[i] = quantiles(samples, means[i]), "state"
+    return normals, basis
 
 
 def label(mean, hms, normal):
-    # None where it cannot be told: no daily mean, no HMS analysis, or an outline overhead with
-    # either no normal to compare against or a reading between normal and clearly high
-    if (mean is None or hms is None):
+    if mean is None or np.isnan(mean) or hms is None or hms < 0:
         return None
-    if (hms == 0):
+    if hms == 0:
         return False
-    if (normal is None):
+    if normal is None:
         return None
-    if (mean >= normal[2]):
+    _, low, high, _ = normal
+    if mean >= high:
         return True
-    return False if mean <= normal[1] else None
+    return False if mean <= low else None
 
 
-def read_year(cache, year, through):
-    table = pq.read_table(cache / "pm25" / f"{year}.parquet",
-                          columns=["date", "id", "state", "country", "latitude", "longitude", "hours", "mean", "first_hour_utc"])
-    return table.slice(0, sum(day <= through for day in table["date"].to_pylist()))  # rows are in date order
+def build(cache, years, through):
+    table = pq.read_table(
+        [cache / "pm25" / f"{year}.parquet" for year in years],
+        columns=[*MONITOR_COLUMNS, "mean", "first_hour_utc"],
+        filters=[("date", "<=", through)],
+    )
+    means = table["mean"].to_numpy().astype(np.float32)
+    means[table["hours"].to_numpy() < MIN_HOURS] = np.nan
+    levels = smoke_levels(table, cache, years)
+    normals, basis = seasonal_normals(table, means, levels)
+    smoke = [label(mean, level, normal) for mean, level, normal in zip(means, levels, normals)]
+    result = table.select(MONITOR_COLUMNS)
+    result = result.append_column("mean", pa.array(means, from_pandas=True))
+    result = result.append_column("hms", pa.array(levels, mask=levels < 0))
+    for name, values in zip(NORMAL_COLUMNS, normals.T):
+        result = result.append_column(name, pa.array(values, from_pandas=True))
+    result = result.append_column("basis", pa.array(basis, pa.string()))
+    return result.append_column("smoke", pa.array(smoke, pa.bool_()))
+
+
+def write_labels(cache, years, table):
+    out = cache / "labels"
+    out.mkdir(exist_ok=True)
+    print("year monitor_days smoke clear untold outline_overhead own_normal")
+    year_column = pc.year(table["date"])
+    counts = {}
+    totals = Counter()
+    for year in years:
+        annual = table.filter(pc.equal(year_column, year))
+        pq.write_table(annual, out / f"{year}.parquet", compression="zstd")
+        smoky = annual.filter(annual["smoke"])
+        counts[year] = Counter(smoky["state"].to_pylist())
+        totals.update(counts[year])
+        unknown = annual["smoke"].null_count
+        clear = len(annual) - len(smoky) - unknown
+        overhead_count = pc.sum(pc.greater(annual["hms"], 0)).as_py() or 0
+        own = pc.sum(pc.equal(annual["basis"], "own")).as_py() or 0
+        own_share = own / len(annual) if len(annual) else 0
+        print(year, len(annual), len(smoky), clear, unknown, overhead_count, f"{own_share:.0%}", flush=True)
+
+    print("\nsmoke days by state and year, monitor days")
+    print("state " + " ".join(f"{year:>6}" for year in years))
+    for state, _ in totals.most_common():
+        print(f"{state:<5} " + " ".join(f"{counts[year][state]:>6}" for year in years))
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--cache", type=Path, default=Path("pipeline/cache"))
-    parser.add_argument("--from-year", type=int, default=2018)
-    parser.add_argument("--through", type=date.fromisoformat, required=True, help="last day in both the PM2.5 and HMS tables")
-    args = parser.parse_args()
-    years = range(args.from_year, args.through.year + 1)
-
-    outlines = load_outlines(args.cache, years)
-    analysed = analysed_days(args.cache, years)
-
-    # One pass over the years for what the labels need, kept as plain arrays: a year of rows
-    # as Python objects takes most of a gigabyte
-    place_of, places, states, days, means, hms = {}, [], [], [], [], []
-    for year in years:
-        table = read_year(args.cache, year, args.through)
-        day = np.array([d.toordinal() for d in table["date"].to_pylist()])
-        first = table["first_hour_utc"].cast(pa.int64()).to_numpy() // 3_600_000
-        x, y = table["longitude"].to_numpy(), table["latitude"].to_numpy()
-        mean = table["mean"].to_numpy().astype(np.float32)
-        mean[table["hours"].to_numpy() < MIN_HOURS] = np.nan
-        level = np.full(len(day), -1, dtype=np.int8)  # -1 where NOAA has no analysis
-        # Monitors that share a day and a time zone share the same 24 hours
-        order = np.lexsort((first, day))
-        edges = np.flatnonzero(np.diff(day[order]) | np.diff(first[order])) + 1
-        for members in np.split(order, edges):
-            if (date.fromordinal(int(day[members[0]])) in analysed):
-                level[members] = overhead(outlines, first[members[0]], x[members], y[members])
-        places.append(np.array([place_of.setdefault(id.split("_")[0], len(place_of)) for id in table["id"].to_pylist()]))
-        states += table["state"].to_pylist()
-        days.append(day)
-        means.append(mean)
-        hms.append(level)
-    places, days, means, hms = (np.concatenate(parts) for parts in (places, days, means, hms))
-    states = np.array(states)
-
-    free = (hms == 0) & ~np.isnan(means)
-    fallback = state_normals(states[free], days[free], means[free])
-    normals = np.full((len(days), 4), np.nan, dtype=np.float32)
-    basis = np.full(len(days), None, dtype=object)
-    order = np.lexsort((days, places))
-    for members in np.split(order, np.flatnonzero(np.diff(places[order])) + 1):
-        for i, normal in zip(members, own_normals(days[members], means[members], free[members])):
-            basis[i] = "own"
-            if (normal is None):
-                pooled = fallback.get(states[i], [None] * 366)[date.fromordinal(int(days[i])).timetuple().tm_yday - 1]
-                normal = None if pooled is None else quantiles(pooled, means[i])
-                basis[i] = "state"
-            if (normal is None):
-                basis[i] = None
-            else:
-                normals[i] = normal
-    smoke = [label(None if np.isnan(mean) else mean, None if level < 0 else level, None if b is None else normal)
-             for mean, level, normal, b in zip(means, hms, normals, basis)]
-
-    (args.cache / "labels").mkdir(exist_ok=True)
-    print("year monitor_days smoke clear untold outline_overhead own_normal")
-    at = 0
-    for year in years:
-        table = read_year(args.cache, year, args.through).drop_columns(["mean", "first_hour_utc"])
-        rows = slice(at, at + table.num_rows)
-        at += table.num_rows
-        added = {
-            "mean": pa.array(means[rows], mask=np.isnan(means[rows])),
-            "hms": pa.array(hms[rows], mask=hms[rows] < 0),
-            "normal": pa.array(normals[rows, 0], mask=np.isnan(normals[rows, 0])),
-            "low": pa.array(normals[rows, 1], mask=np.isnan(normals[rows, 1])),
-            "high": pa.array(normals[rows, 2], mask=np.isnan(normals[rows, 2])),
-            "rank": pa.array(normals[rows, 3], mask=np.isnan(normals[rows, 3]) | np.isnan(means[rows])),
-            "basis": pa.array(list(basis[rows]), pa.string()),
-            "smoke": pa.array(smoke[rows], pa.bool_()),
-        }
-        for name, column in added.items():
-            table = table.append_column(name, column)
-        pq.write_table(table.select(SCHEMA.names).cast(SCHEMA), args.cache / "labels" / f"{year}.parquet", compression="zstd")
-        count = Counter(smoke[rows])
-        print(year, table.num_rows, count[True], count[False], count[None], int((hms[rows] > 0).sum()),
-              f"{(basis[rows] == 'own').mean():.0%}", flush=True)
-
-    print("\nsmoke days by state and year, monitor days")
-    table = Counter((state, date.fromordinal(int(day)).year) for state, day, s in zip(states, days, smoke) if s)
-    print("state " + " ".join(f"{year:>6}" for year in years))
-    for state in sorted({state for state, year in table}, key=lambda s: -sum(table[(s, year)] for year in years)):
-        print(f"{state:<5} " + " ".join(f"{table[(state, year)]:>6}" for year in years))
+    args = parse_years(__doc__, "last day in both the PM2.5 and HMS tables", cache="pipeline/cache")
+    table = build(args.cache, args.years, args.through)
+    write_labels(args.cache, args.years, table)
 
 
-if (__name__ == "__main__"):
+if __name__ == "__main__":
     main()

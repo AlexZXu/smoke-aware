@@ -1,10 +1,11 @@
-# Compares our reading of a day's smoke shapefile with the KML file NOAA publishes for the
-# same day, which is what its own map and Google Earth draw.
-# Usage: python3 -m pipeline.check_hms --date 2024-09-10
+"""Compare HMS smoke shapefiles against NOAA's KML outlines."""
+
 import argparse
 import re
 import xml.etree.ElementTree as ET
+from collections import defaultdict
 from datetime import date
+from itertools import pairwise
 
 from pipeline.hms import DENSITIES, hms_url, load_smoke, open_url, parse_time
 
@@ -22,12 +23,14 @@ def load_kml(day):
         text = mark.find(KML + "description").text
         start, end = re.findall(r"Time: (\d{7}) (\d{4})UTC", text)
         points = mark.find(f".//{KML}coordinates").text.split()
-        plumes.append({
-            "start": parse_time(*start),
-            "end": parse_time(*end),
-            "density": re.search(r"Density: (\w+)", text)[1].lower(),
-            "rings": [[[float(v) for v in point.split(",")[:2]] for point in points]],
-        })
+        plumes.append(
+            {
+                "start": parse_time(*start),
+                "end": parse_time(*end),
+                "density": re.search(r"Density: (\w+)", text)[1].lower(),
+                "rings": [[[float(v) for v in point.split(",")[:2]] for point in points]],
+            }
+        )
     return plumes
 
 
@@ -35,7 +38,7 @@ def area(plume):
     # Square degrees, which is only good for comparing the same outline in two files
     total = 0
     for ring in plume["rings"]:
-        total += abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:]))) / 2
+        total += abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in pairwise(ring))) / 2
     return total
 
 
@@ -49,7 +52,7 @@ def gap(a, b):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     args = parser.parse_args()
 
@@ -57,25 +60,30 @@ def main():
     for density in DENSITIES:
         a = [p for p in ours if p["density"] == density]
         b = [p for p in theirs if p["density"] == density]
-        print(f"{density}: ours {len(a)} outlines covering {sum(map(area, a)):.2f} sq deg, NOAA's KML {len(b)} covering {sum(map(area, b)):.2f}")
+        print(
+            f"{density}: ours {len(a)} outlines covering {sum(map(area, a)):.2f} sq deg, NOAA's KML {len(b)} covering {sum(map(area, b)):.2f}"
+        )
 
     # The two files sometimes list a ring from a different corner or in the other direction,
     # so a ring matches when each of its points sits on a point of the other
-    waiting = {}
+    waiting = defaultdict(list)
     for plume in theirs:
-        waiting.setdefault(group(plume), []).append(plume)
+        waiting[group(plume)].append(plume)
     same, differ = 0, []
     for plume in ours:
-        match = next((other for other in waiting.get(group(plume), []) if gap(plume, other) <= TOLERANCE), None)
-        if (match):
-            waiting[group(plume)].remove(match)
+        candidates = waiting[group(plume)]
+        match = next((other for other in candidates if gap(plume, other) <= TOLERANCE), None)
+        if match:
+            candidates.remove(match)
             same += 1
         else:
             differ.append(plume)
     print(f"{same} of {max(len(ours), len(theirs))} outlines have the same times, density and points")
     for plume in differ[:10]:
-        print(f"  differs: {plume['density']} {plume['start']:%H:%M} to {plume['end']:%H:%M}, {len(plume['rings'][0])} points")
+        print(
+            f"  differs: {plume['density']} {plume['start']:%H:%M} to {plume['end']:%H:%M}, {len(plume['rings'][0])} points"
+        )
 
 
-if (__name__ == "__main__"):
+if __name__ == "__main__":
     main()
