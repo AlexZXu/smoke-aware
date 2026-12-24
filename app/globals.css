@@ -118,3 +118,61 @@ body {
 .leaflet-popup-content-wrapper {
   border-radius: 0.75rem;
 }
+
+/* The map page. The rules above it belong to the old pages and go when those do. */
+@layer components {
+  /* Dark and see-through, so text stays readable over snow, cloud and ocean alike */
+  .panel {
+    @apply rounded-lg text-white;
+    background: rgb(23 29 34 / 0.82);
+    backdrop-filter: blur(18px) saturate(1.5);
+    color-scheme: dark;
+  }
+  .panel-solid {
+    background: rgb(23 29 34 / 0.95);
+  }
+  .heading {
+    @apply px-3 pb-1 pt-4 text-sm font-normal text-dim;
+  }
+  .row {
+    @apply flex h-10 w-full items-center gap-3 rounded px-3 text-left text-[15px] hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+  .row[aria-pressed="true"], .row[aria-current="true"] {
+    @apply bg-white/[0.16] font-medium;
+  }
+  .icon-button {
+    @apply flex size-10 shrink-0 items-center justify-center rounded hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent;
+  }
+  .select {
+    @apply h-10 rounded border border-white/20 bg-ground px-2 text-[15px] text-white;
+  }
+  .map-page :focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 1px;
+  }
+}
+
+.maplibregl-map .maplibregl-ctrl-bottom-right {
+  right: 0;
+  max-width: calc(50% - 225px);  /* clear of the date bar */
+}
+.maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  border-radius: 6px;
+  background-color: rgb(23 29 34 / 0.6);
+  color: #dfe6ea;
+  font: inherit;
+  font-size: 11px;
+}
+@media (max-width: 1023px) {
+  .maplibregl-map .maplibregl-ctrl-bottom-right {
+    top: 64px;
+    bottom: auto;
+    max-width: 100%;
+  }
+}
+.maplibregl-map .maplibregl-ctrl-attrib a {
+  color: inherit;
+}
+.maplibregl-map .maplibregl-ctrl-attrib-button {
+  filter: invert(1);
+}

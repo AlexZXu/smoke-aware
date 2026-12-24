@@ -6,7 +6,10 @@
     "node": "22.x"
   },
   "scripts": {
+    "map-worker": "cp node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs public/maplibre-gl-worker.mjs",
+    "predev": "npm run map-worker",
     "dev": "next dev",
+    "prebuild": "npm run map-worker",
     "build": "next build",
     "start": "next start",
     "lint": "next lint"
@@ -24,6 +27,7 @@
     "firebase": "^10.13.0",
     "jszip": "^3.10.1",
     "leaflet": "^1.9.4",
+    "maplibre-gl": "^6.23.1",
     "next": "^14.2.13",
     "node-fetch": "^2.6.1",
     "node-html-parser": "^6.1.13",
@@ -35,7 +39,8 @@
     "react-leaflet": "^4.2.1",
     "recharts": "^2.12.7",
     "simplebar-react": "^3.2.6",
-    "swr": "^2.2.5"
+    "swr": "^2.2.5",
+    "uplot": "^1.6.32"
   },
   "devDependencies": {
     "eslint": "^9.39.2",

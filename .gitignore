@@ -35,6 +35,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# copied from node_modules before dev and build
+/public/maplibre-gl-worker.mjs
+
 # pipeline
 /backup/
 /pipeline/cache/

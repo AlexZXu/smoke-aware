@@ -188,13 +188,16 @@ def fire_columns(cache, years, days, lat, lon, weather_values):
     return dict(zip(FIRE_COLUMNS, features, strict=True))
 
 
-def build(cache, years, through):
+def build(cache, years, through, after=None, source=None):
+    """after leaves out the days up to and including it. source replaces the NARR weather."""
     monitors = read_monitor_days(cache, years, through)
     table = add_targets(monitors, through)
+    if after:
+        table = table.filter(pc.greater(table["date"], after))
     days = ordinals(table["date"])
     lat = table["latitude"].to_numpy().astype(np.float32)
     lon = table["longitude"].to_numpy().astype(np.float32)
-    weather_values = weather.daily_columns(cache, years, days, lat, lon)
+    weather_values = weather.daily_columns(cache, years, days, lat, lon, source)
     fires = fire_columns(cache, years, days, lat, lon, weather_values)
     wind_tomorrow = weather_values["wind_u_tomorrow"], weather_values["wind_v_tomorrow"]
     recent = nearby.nearby_columns(cache, years, table, MAX_PM25, *wind_tomorrow)

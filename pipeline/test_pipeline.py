@@ -495,6 +495,29 @@ class DatasetTest(unittest.TestCase):
         self.assertEqual(values["temp"].tolist(), [10, 30])
         np.testing.assert_equal(values["temp_tomorrow"], [20, np.nan])
 
+    def test_recent_weather_is_averaged_by_utc_day(self):
+        from pipeline import recent
+
+        # A west wind, then a north wind all day. The second place is 10 degrees warmer.
+        def place(temp):
+            return {"hourly": {
+                "wind_speed_10m": [2] * 24 + [4] * 24, "wind_direction_10m": [270] * 24 + [0] * 24,
+                "temperature_2m": [temp] * 24 + [temp, temp + 2] * 12, "relative_humidity_2m": [50] * 48,
+                "boundary_layer_height": [100] * 24 + [None] * 24,
+            }}
+
+        first, last = date(2026, 12, 1), date(2026, 12, 2)
+        with mock.patch.object(recent, "fetch", return_value=[place(5), place(15)]), mock.patch("builtins.print"):
+            days, grids = recent.sample(first, last, [40.0, 41.0], [-100.0, -101.0])
+        np = self.np
+        self.assertEqual(days.tolist(), [first.toordinal(), last.toordinal()])
+        self.assertEqual(grids["temp"].tolist(), [[5, 15], [6, 16]])
+        np.testing.assert_allclose(grids["wind_u"][:, 0], [2, 0], atol=1e-5)
+        np.testing.assert_allclose(grids["wind_v"][:, 0], [0, -4], atol=1e-5)
+        np.testing.assert_allclose(grids["wind_speed"][:, 1], [2, 4], atol=1e-5)
+        np.testing.assert_allclose(grids["wind_dir"][0], [270, 270], atol=1e-3)
+        np.testing.assert_equal(grids["pbl_height"][:, 0], [100, np.nan])
+
     def test_tomorrow_skips_silent_days_and_other_monitors(self):
         from pipeline.dataset import neighbours, shifted
 
@@ -507,6 +530,70 @@ class DatasetTest(unittest.TestCase):
         self.assertEqual(values.to_pylist(), [3.0, None, None, None])
         with self.assertRaises(ValueError):
             neighbours(np.array([0, 0]), np.array([10, 10]))
+
+
+@unittest.skipUnless(find_spec("xgboost"), "xgboost is not installed")
+class SiteExportTest(unittest.TestCase):
+    def setUp(self):
+        import pyarrow as pa
+
+        from pipeline.export_site import COLUMNS
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = folder.name
+        # One monitor silent on New Year's Day, and one that reports once
+        self.table = pa.table({
+            "date": [date(2025, 12, 31), date(2025, 12, 31), date(2026, 1, 2), date(2026, 1, 4)],
+            "id": ["a", "b", "a", "a"], "name": ["Old", "B", "Old", "New"], "state": ["CA"] * 4, "country": ["US"] * 4,
+            "latitude": [1.0] * 4, "longitude": [2.0] * 4,
+        })
+        self.columns = {name: [1, 2, 3, None] for name in COLUMNS}
+
+    def read(self, *path):
+        with open(os.path.join(self.out, *path)) as file:
+            return json.load(file)
+
+    def test_unknown_values_become_null(self):
+        from pipeline.export_site import rounded
+
+        self.assertEqual(rounded([1.26, math.nan], 1), [1.3, None])
+        self.assertEqual(json.dumps(rounded([2.6, math.nan], 0)), "[3, null]")
+
+    def test_history_splits_at_the_year_and_keeps_gaps(self):
+        from pipeline.export_site import write_history
+
+        write_history(self.out, self.table, self.columns, 2026)
+        self.assertEqual(self.read("history", "a.json")["pm25"], [1])
+        now = self.read("history-now", "a.json")
+        self.assertEqual((now["first"], now["day"], now["pm25"]), ("2026-01-02", [0, 2], [3, None]))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "history-now", "b.json")))
+
+    def test_recent_days_follow_the_table_without_predictions(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from pipeline.export_site import add_recent
+
+        table = pa.table({"date": [date(2026, 11, 30)], "id": ["a"], "chance": [0.5]})
+        path = Path(self.out, "recent.parquet")
+        self.assertIs(add_recent(table, path), table)
+        pq.write_table(pa.table({"date": [date(2026, 11, 30), date(2026, 12, 1)], "id": ["a", "a"]}), path)
+        self.assertEqual(add_recent(table, path).to_pylist(), [
+            {"date": date(2026, 11, 30), "id": "a", "chance": 0.5}, {"date": date(2026, 12, 1), "id": "a", "chance": None},
+        ])
+
+    def test_conditions_by_day_and_latest_name(self):
+        from pipeline.export_site import CONDITIONS, write_conditions, write_monitors
+
+        write_conditions(self.out, self.table, self.columns)
+        day = self.read("conditions", "2025", "2025-12-31.json")
+        self.assertEqual(day["monitors"], {"a": [1] * len(CONDITIONS), "b": [2] * len(CONDITIONS)})
+        write_monitors(self.out, self.table)
+        self.assertEqual(self.read("monitors.json")["monitors"], [
+            ["a", "New", "CA", "US", 1.0, 2.0, "2025-12-31", "2026-01-04"],
+            ["b", "B", "CA", "US", 1.0, 2.0, "2025-12-31", "2025-12-31"],
+        ])
 
 
 if __name__ == "__main__":

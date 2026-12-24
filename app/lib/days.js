@@ -103,3 +103,44 @@ function toNumber(text) {
     const value = parseFloat(text)
     return isNaN(value) || value == -9999 ? null : value
 }
+
+// A published file, or null when it does not exist
+export async function loadFile(name) {
+    const res = await fetch(`${DATA_URL}/${name}`, { next: { revalidate: 900 } })
+    if (res.status == 404) return null
+    if (!res.ok) throw new Error(`${name} returned ${res.status}`)
+    return res.json()
+}
+
+// Every monitor of one day with its readings and, from 2018 on, the weather, fires and labels around it.
+// key is YYYY-MM-DD.
+export async function loadMonitors(key) {
+    const year = key.slice(0, 4)
+    if (key <= LAST_WRCC_DAY) {
+        const { rows } = await loadWrccDay(key)
+        return { date: key, monitors: rows.map(fromWrcc) }
+    }
+
+    const [day, conditions] = await Promise.all([
+        loadFile(`days/${year}/${key}.json`),
+        loadFile(`conditions/${year}/${key}.json`),
+    ])
+    const monitors = (day?.monitors ?? []).map((monitor) => {
+        const values = conditions?.monitors[monitor.id]
+        const around = values && Object.fromEntries(conditions.columns.map((name, i) => [name, values[i]]))
+        return { ...monitor, ...around }
+    })
+    return { date: key, updated: day?.updated, sources: day?.sources, monitors }
+}
+
+const known = (value) => value === "" ? null : value
+
+function fromWrcc(row) {
+    return {
+        id: row.stationId, name: row.name, state: "", latitude: row.latitude, longitude: row.longitude,
+        feed: "wrcc", temporary: true,
+        mean: known(row.ConcentrationMean), max: known(row.ConcentrationMax), min: known(row.ConcentrationMin),
+        hours: row.hourly.filter((value) => value != null).length, hourly: row.hourly,
+        wind: known(row.WindAvg), wind_dir: known(row.WindDir), temp: known(row.TempMean), humidity: known(row.HumidityMean),
+    }
+}
