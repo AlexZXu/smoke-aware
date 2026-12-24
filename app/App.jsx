@@ -6,7 +6,6 @@ import useSWR from "swr"
 import { Public_Sans } from "next/font/google"
 import DateBar from "./panels/DateBar"
 import LayersPanel from "./panels/LayersPanel"
-import Legend from "./panels/Legend"
 import MonitorPanel from "./panels/MonitorPanel"
 import { Ranking } from "./panels/MonitorList"
 import Search from "./panels/Search"
@@ -78,7 +77,7 @@ function Tooltip({ hover, monitors, smoke, metric }) {
     }
     const right = x > window.innerWidth - 260
     return (
-        <div className="panel panel-solid pointer-events-none absolute z-10 max-w-64 px-3 py-2 text-sm leading-relaxed" style={{ top: Math.min(y + 14, window.innerHeight - 110), ...(right ? { right: window.innerWidth - x + 12 } : { left: x + 12 }) }}>
+        <div className="panel panel-solid pointer-events-none absolute z-10 max-w-64 px-3 py-2 text-[13px] leading-relaxed" style={{ top: Math.min(y + 14, window.innerHeight - 110), ...(right ? { right: window.innerWidth - x + 12 } : { left: x + 12 }) }}>
             <div className="font-semibold">{title}</div>
             {lines.map((line) => <div key={line} className="tabular-nums">{line}</div>)}
         </div>
@@ -115,7 +114,7 @@ export default function App() {
     const layers = React.useMemo(() => layerKey.split(","), [layerKey])
 
     const open = view.monitor != null
-    const padding = wide ? { top: 0, left: 300, right: 320, bottom: 40 } : { top: 64, left: 0, right: 0, bottom: open ? 380 : 90 }
+    const padding = wide ? { top: 0, left: 280, right: 300, bottom: 40 } : { top: 64, left: 0, right: 0, bottom: open ? 380 : 90 }
     const failed = error ?? timelineError
     const onClose = React.useCallback(() => setView({ table: null }), [setView])
 
@@ -123,44 +122,44 @@ export default function App() {
     const monitorPanel = <MonitorPanel monitor={selected} info={info} hour={view.hour} live={live} onClose={() => setView({ monitor: null })} />
     const listPanel = (
         <>
-            <h2 className="px-5 pb-2 pt-4 text-lg font-semibold">Highest {view.metric == "pm25" ? "PM2.5" : METRICS[view.metric].label.toLowerCase()}</h2>
-            {failed ? <p className="px-5 pb-4 text-[15px]">Could not load this day.</p>
-                : day && !isLoading && !monitors.length ? <p className="px-5 pb-4 text-[15px]">No readings on this day.</p>
+            <div className="flex items-baseline justify-between border-b border-white/[0.12] px-4 py-3">
+                <h2 className="font-semibold leading-5">Highest {view.metric == "pm25" ? "PM2.5" : METRICS[view.metric].label.toLowerCase()}</h2>
+                <span className="text-xs text-dim">{METRICS[view.metric].unit}</span>
+            </div>
+            {failed ? <p className="flex-1 px-4 py-3">Could not load this day.</p>
+                : day && !isLoading && !monitors.length ? <p className="flex-1 px-4 py-3">No readings on this day.</p>
                 : <Ranking monitors={monitors} metric={view.metric} selected={view.monitor} onSelect={onSelect} />}
-            <div className="p-2"><button type="button" className="row justify-center border border-white/25" onClick={() => setView({ table: true })}>All monitors</button></div>
+            <button type="button" className="row !h-10 border-t border-white/[0.12]" onClick={() => setView({ table: true })}>All monitors<Icon name="right" className="ml-auto size-3.5 text-dim" /></button>
         </>
     )
     const dateBar = <DateBar timeline={timeline} date={date} hour={view.hour} loading={isLoading} onDate={onDate} onHour={onHour} />
 
     return (
-        <main className={`map-page fixed inset-0 overflow-hidden bg-space text-white ${publicSans.className}`}>
+        <main className={`map-page fixed inset-0 overflow-hidden bg-space text-white antialiased ${publicSans.className}`}>
             <Globe monitors={monitors} smoke={day?.smoke} metric={view.metric} base={view.base} photoDate={photo?.date} layers={layers} selected={selected ?? info} padding={padding} onSelect={onSelect} onHover={setHover} />
             <Tooltip hover={hover} monitors={monitors} smoke={day?.smoke} metric={view.metric} />
 
             {wide ? (
                 <>
-                    <div className="absolute bottom-4 left-4 top-4 flex w-[280px] flex-col justify-between gap-3">
-                        <div className="panel relative z-10 flex min-h-0 flex-col">
-                            <h1 className="px-5 pb-3 pt-4 text-xl font-semibold">Smoke Aware</h1>
-                            <div className="px-3"><Search onPick={(monitor) => onSelect(monitor.id)} /></div>
-                            <div className="mt-1 min-h-0 overflow-auto">{layersPanel}</div>
-                        </div>
-                        <Legend metric={view.metric} />
+                    <div className="panel absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-64 flex-col">
+                        <h1 className="px-4 py-3 text-[15px] font-semibold leading-5">Smoke Aware</h1>
+                        <div className="border-y border-white/[0.12]"><Search onPick={(monitor) => onSelect(monitor.id)} /></div>
+                        <div className="min-h-0 overflow-auto">{layersPanel}</div>
                     </div>
-                    <div className="panel absolute right-4 top-4 flex w-[300px] flex-col" style={{ maxHeight: "min(640px, calc(100% - 64px))", height: open ? "auto" : "min(560px, calc(100% - 64px))" }}>{open ? monitorPanel : listPanel}</div>
-                    <div className="absolute bottom-4 left-[calc(50%-10px)] w-[400px] -translate-x-1/2">{dateBar}</div>
+                    <div className="panel absolute right-4 top-4 flex w-[284px] flex-col" style={{ maxHeight: "min(640px, calc(100% - 64px))", height: open ? "auto" : "min(527px, calc(100% - 64px))" }}>{open ? monitorPanel : listPanel}</div>
+                    <div className="absolute bottom-4 left-[calc(50%-10px)] w-[340px] -translate-x-1/2">{dateBar}</div>
                 </>
             ) : (
                 <>
-                    <div className="panel absolute inset-x-2 top-2 z-10 flex items-center gap-1 p-2">
+                    <div className="panel absolute inset-x-2 top-2 z-10 flex items-center p-1">
                         <Search onPick={(monitor) => onSelect(monitor.id)} />
                         <button type="button" className="icon-button" aria-label="Layers" aria-expanded={sheet == "layers"} onClick={() => setSheet(sheet == "layers" ? null : "layers")}><Icon name="layers" /></button>
                         <button type="button" className="icon-button" aria-label="Highest readings" aria-expanded={sheet == "list"} onClick={() => setSheet(sheet == "list" ? null : "list")}><Icon name="list" /></button>
                     </div>
-                    <div className="pointer-events-none absolute inset-x-2 bottom-2 top-[72px] flex flex-col justify-end gap-2 [&>*]:pointer-events-auto">
+                    <div className="pointer-events-none absolute inset-x-2 bottom-2 top-[66px] flex flex-col justify-end gap-2 [&>*]:pointer-events-auto">
                         {sheet && (
                             <div className="panel panel-solid flex min-h-0 flex-1 flex-col">
-                                {sheet == "layers" ? <div className="overflow-auto">{layersPanel}<Legend metric={view.metric} plain /></div> : listPanel}
+                                {sheet == "layers" ? <div className="overflow-auto">{layersPanel}</div> : listPanel}
                             </div>
                         )}
                         {open && !sheet && <div className="panel flex max-h-[45%] min-h-0 flex-col">{monitorPanel}</div>}

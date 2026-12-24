@@ -123,32 +123,36 @@ body {
 @layer components {
   /* Dark and see-through, so text stays readable over snow, cloud and ocean alike */
   .panel {
-    @apply rounded-lg text-white;
-    background: rgb(23 29 34 / 0.82);
-    backdrop-filter: blur(18px) saturate(1.5);
+    @apply rounded-[3px] border border-white/[0.12] text-sm text-white;
+    background: rgb(27 30 32 / 0.84);
+    backdrop-filter: blur(12px);
     color-scheme: dark;
   }
   .panel-solid {
-    background: rgb(23 29 34 / 0.95);
+    background: rgb(27 30 32 / 0.96);
   }
   .heading {
-    @apply px-3 pb-1 pt-4 text-sm font-normal text-dim;
+    @apply px-4 pb-1.5 pt-3 text-xs font-medium text-dim;
   }
+  /* Rows run edge to edge, taller where they are pressed with a finger */
   .row {
-    @apply flex h-10 w-full items-center gap-3 rounded px-3 text-left text-[15px] hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent;
+    @apply flex h-[34px] w-full items-center gap-2.5 px-4 text-left hover:bg-white/[0.07] max-[1023px]:h-10;
+  }
+  .row:disabled, .row:has(:disabled) {
+    @apply pointer-events-none opacity-40;
   }
   .row[aria-pressed="true"], .row[aria-current="true"] {
-    @apply bg-white/[0.16] font-medium;
+    @apply bg-white/[0.13] font-medium;
   }
   .icon-button {
-    @apply flex size-10 shrink-0 items-center justify-center rounded hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent;
+    @apply flex size-9 shrink-0 items-center justify-center rounded-sm hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent;
   }
   .select {
-    @apply h-10 rounded border border-white/20 bg-ground px-2 text-[15px] text-white;
+    @apply h-8 rounded-sm border border-white/20 bg-ground px-2 text-white;
   }
   .map-page :focus-visible {
     outline: 2px solid #fff;
-    outline-offset: 1px;
+    outline-offset: -2px;
   }
 }
 
@@ -157,8 +161,8 @@ body {
   max-width: calc(50% - 225px);  /* clear of the date bar */
 }
 .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
-  border-radius: 6px;
-  background-color: rgb(23 29 34 / 0.6);
+  border-radius: 3px;
+  background-color: rgb(27 30 32 / 0.7);
   color: #dfe6ea;
   font: inherit;
   font-size: 11px;

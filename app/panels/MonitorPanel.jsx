@@ -26,23 +26,23 @@ export default function MonitorPanel({ monitor, info, hour, live, onClose }) {
 
     return (
         <section aria-label="Monitor" className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-start justify-between gap-3 pl-5 pr-2 pt-3">
-                <h2 className="min-w-0 pt-1.5 text-lg font-semibold leading-snug">{state ? `${name}, ${state}` : name}</h2>
-                <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" /></button>
+            <div className="flex items-start justify-between gap-2 border-b border-white/[0.12] py-1 pl-4 pr-1">
+                <h2 className="min-w-0 py-2 font-semibold leading-5">{state ? `${name}, ${state}` : name}</h2>
+                <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" className="size-4" /></button>
             </div>
-            <div className="min-h-0 overflow-auto px-5 pb-4">
-                {!monitor && <p className="py-3 text-[15px]">No readings on this day.</p>}
+            <div className="min-h-0 overflow-auto px-4 pb-2">
+                {!monitor && <p className="py-3">No readings on this day.</p>}
                 {monitor && (
                     <>
-                        <div className="mt-3 flex items-baseline gap-2">
-                            <span className="text-5xl font-semibold tracking-tight">{monitor.reading ?? "–"}</span>
-                            <span className="text-[15px] text-dim">µg/m³</span>
+                        <p className="pt-3 text-xs text-dim">PM2.5, {hour != null ? "hourly reading" : live ? "latest hour" : "daily average"}</p>
+                        <div className="flex items-baseline gap-1.5 pb-3 pt-1">
+                            <span className="text-[28px] font-medium leading-9">{monitor.reading ?? "–"}</span>
+                            <span className="text-[13px] text-dim">µg/m³</span>
+                            {monitor.reading != null && <span className="ml-auto flex items-baseline gap-2 text-right text-[13px] leading-4"><Dot color={colorOf("pm25", monitor.reading)} />{stepOf("pm25", monitor.reading)[2]}</span>}
                         </div>
-                        {monitor.reading != null && <p className="mt-3 flex items-center gap-2.5 text-[15px]"><Dot color={colorOf("pm25", monitor.reading)} />{stepOf("pm25", monitor.reading)[2]}</p>}
-                        <p className="mb-4 mt-1 text-sm text-dim">PM2.5, {hour != null ? "hourly reading" : live ? "latest hour" : "daily average"}</p>
-                        <dl className="text-[15px]">
+                        <dl className="text-[13px]">
                             {rows.map(([label, value]) => (
-                                <div key={label} className="flex justify-between gap-4 border-t border-white/[0.12] py-2.5">
+                                <div key={label} className="flex justify-between gap-4 border-t border-white/[0.12] py-[7px]">
                                     <dt className="text-dim">{label}</dt>
                                     <dd className="text-right tabular-nums">{value}</dd>
                                 </div>

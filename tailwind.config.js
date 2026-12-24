@@ -8,8 +8,8 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        ground: "#171d22",
-        dim: "#b3bfc6",
+        ground: "#1b1e20",
+        dim: "#b7bdc0",
         space: "#0a1013",
       },
       backgroundImage: {

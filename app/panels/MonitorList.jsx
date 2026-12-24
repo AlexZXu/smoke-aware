@@ -4,7 +4,7 @@ import React from "react"
 import { METRICS, SMOKE, colorOf, format } from "../map/scales"
 
 const number = (name, decimals = 0) => (monitor) => monitor[name] == null ? "–" : monitor[name].toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).replace("-", "−")
-const ROW = 40  // px, the height every row is drawn at
+const ROW = 34  // px, the height every row is drawn at
 
 // Every column of the full table. `sort` is the number or text rows are ordered by.
 const COLUMNS = [
@@ -32,7 +32,7 @@ function compare(sort, down) {
 }
 
 export function Dot({ color }) {
-    return <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-full ring-1 ring-white/50" style={{ background: color }} />
+    return <span aria-hidden="true" className="inline-block size-2.5 shrink-0 rounded-full ring-1 ring-white/40" style={{ background: color }} />
 }
 
 // Only the rows in view are in the page, because a day has about 1,400
@@ -54,11 +54,11 @@ export function Ranking({ monitors, metric, selected, onSelect }) {
     const rows = React.useMemo(() => monitors.filter((monitor) => monitor.value != null).sort((a, b) => b.value - a.value), [monitors])
     const { box, onScroll, from, to } = useRows(rows.length)
     return (
-        <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto px-2">
+        <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto">
             <ol className="relative" style={{ height: rows.length * ROW }} aria-label={`Monitors by ${METRICS[metric].label}`}>
                 {rows.slice(from, to).map((monitor, i) => (
                     <li key={monitor.id} className="absolute inset-x-0" style={{ top: (from + i) * ROW }}>
-                        <button type="button" className="row" aria-current={monitor.id == selected} onClick={() => onSelect(monitor.id)}>
+                        <button type="button" className="row !h-[34px]" aria-current={monitor.id == selected} onClick={() => onSelect(monitor.id)}>
                             <Dot color={colorOf(metric, monitor.value)} />
                             <span className="min-w-0 truncate">{monitor.name}{monitor.state && <span className="text-dim">, {monitor.state}</span>}</span>
                             <span className="ml-auto tabular-nums">{format(metric, monitor.value)}</span>
@@ -79,13 +79,13 @@ export function Table({ monitors, onSelect }) {
     const template = { gridTemplateColumns: columns.map((col) => col.width ?? "minmax(5.75rem,1fr)").join(" ") }
 
     return (
-        <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto text-[15px]">
+        <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto text-[13px]">
             <div role="table" aria-label="Monitors" aria-rowcount={rows.length + 1} className="min-w-[72rem]">
-                <div role="row" style={template} className="sticky top-0 z-10 grid items-end border-b border-white/20 bg-ground text-sm text-dim">
+                <div role="row" style={template} className="sticky top-0 z-10 grid items-end border-b border-white/20 bg-ground text-xs text-dim">
                     {columns.map((col) => (
                         <div key={col.key} role="columnheader" aria-sort={col.key == active.key ? (sorting.down ? "descending" : "ascending") : "none"}>
-                            <button type="button" className={`w-full px-4 py-2.5 leading-snug hover:text-white ${col.text ? "text-left" : "text-right"} ${col.key == active.key ? "font-semibold text-white" : ""}`} onClick={() => setSorting({ key: col.key, down: col.key == active.key ? !sorting.down : !col.text })}>
-                                {col.title}{col.unit && <span className="block text-xs font-normal text-dim">{col.unit}</span>}
+                            <button type="button" className={`w-full px-4 py-2 leading-snug hover:text-white ${col.text ? "text-left" : "text-right"} ${col.key == active.key ? "font-semibold text-white" : ""}`} onClick={() => setSorting({ key: col.key, down: col.key == active.key ? !sorting.down : !col.text })}>
+                                {col.title}{col.unit && <span className="block text-[11px] font-normal text-dim">{col.unit}</span>}
                             </button>
                         </div>
                     ))}

@@ -34,9 +34,9 @@ export default function Search({ onPick }) {
 
     return (
         <div className="relative w-full" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}>
-            <Icon name="search" className="pointer-events-none absolute left-3 top-2.5 size-5 text-dim" />
+            <Icon name="search" className="pointer-events-none absolute left-4 top-3 size-4 text-dim" />
             <input
-                type="search" className="h-10 w-full rounded bg-white/10 pl-10 pr-3 text-[15px] placeholder:text-dim" placeholder="Search monitors" aria-label="Search monitors by name or state"
+                type="search" className="h-10 w-full bg-transparent pl-[42px] pr-3 text-sm placeholder:text-dim" placeholder="Search monitors" aria-label="Search monitors by name or state"
                 role="combobox" aria-expanded={open && found.length > 0} aria-controls="search-results" aria-activedescendant={found[at] ? `found-${at}` : undefined}
                 value={text} onFocus={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setAt(0); setOpen(true) }}
                 onKeyDown={(e) => {
@@ -47,13 +47,13 @@ export default function Search({ onPick }) {
                 }}
             />
             {open && text.trim() != "" && data && (
-                <ul id="search-results" role="listbox" className="panel panel-solid absolute inset-x-0 top-full z-20 mt-1 p-1 text-[15px]">
+                <ul id="search-results" role="listbox" className="panel panel-solid absolute inset-x-0 top-full z-20 py-1">
                     {found.map((monitor, i) => (
-                        <li key={monitor.id} id={`found-${i}`} role="option" aria-selected={i == at} className={`flex cursor-pointer justify-between gap-3 rounded px-3 py-2 ${i == at ? "bg-white/10" : ""}`} onPointerDown={(e) => { e.preventDefault(); pick(monitor) }} onPointerEnter={() => setAt(i)}>
+                        <li key={monitor.id} id={`found-${i}`} role="option" aria-selected={i == at} className={`flex cursor-pointer justify-between gap-3 px-4 py-2 ${i == at ? "bg-white/10" : ""}`} onPointerDown={(e) => { e.preventDefault(); pick(monitor) }} onPointerEnter={() => setAt(i)}>
                             <span className="truncate">{monitor.name}, {monitor.state}</span>
                         </li>
                     ))}
-                    {!found.length && <li className="px-3 py-2 text-dim">No match</li>}
+                    {!found.length && <li className="px-4 py-2 text-dim">No match</li>}
                 </ul>
             )}
         </div>
