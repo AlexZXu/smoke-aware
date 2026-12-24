@@ -1,14 +1,14 @@
 # The Smoke Aware training table
 
-One file, `pipeline/cache/dataset.parquet`. One row per monitor per day. Built by `python -m pipeline.dataset` in about 90 seconds; the commands are in [pipeline/README.md](pipeline/README.md).
+One file, `pipeline/cache/dataset.parquet`. One row per monitor per day. Built by `python -m pipeline.dataset` in about three minutes; the commands are in [pipeline/README.md](pipeline/README.md).
 
 | | |
 |---|---|
 | Rows | 3,630,835 monitor-days |
-| Columns | 37 |
+| Columns | 40 |
 | Span | 2018-01-01 to 2026-11-30, 3,256 days |
 | Monitors | 3,738 at 2,753 places in the US, Canada and Mexico |
-| Size | 265 MB |
+| Size | 299 MB |
 
 Each row answers one question: given everything known about this monitor today, and tomorrow's weather, what will tomorrow's PM2.5 be and will it be a smoke day?
 
@@ -18,6 +18,7 @@ Each row answers one question: given everything known about this monitor today, 
 |---|---|---|
 | Which row | `date`, `id`, `name`, `state`, `country`, `latitude`, `longitude`, `temporary`, `split` | The monitor and its local day. `split` is train, tune or test. |
 | Air today | `pm25`, `pm25_max`, `hours`, `pm25_yesterday`, `pm25_normal` | Daily mean and highest hour in µg/m³, hours reported, yesterday's mean, and the usual smoke-free level for that place and season. |
+| Air at the end of today | `pm25_last_hour`, `pm25_nearby_change`, `pm25_upwind_tomorrow` | The day's last hourly reading, how much monitors within 200 km rose over its last six hours compared with the 18 before, and the PM2.5 now sitting where tomorrow's air comes from. |
 | Smoke today | `smoke_overhead`, `smoke_day` | Thickest NOAA smoke outline over the monitor (0 none to 3 heavy), and whether the smoke reached the ground. |
 | Fires today | `fire_nearest_km`, `fires_100km`, `fires_500km`, `fires_upwind`, `fires_upwind_tomorrow` | Distance to the nearest fire, fires within 100 and 500 km, and fires within 1,500 km that sit where the wind comes from, today and tomorrow. |
 | Weather today | `wind_speed`, `wind_dir`, `wind_u`, `wind_v`, `temp`, `humidity`, `pbl_height` | Wind in m/s and the compass direction it blows from, its east and north parts, °C, %, and mixing height in m. |
@@ -39,6 +40,7 @@ Each row answers one question: given everything known about this monitor today, 
 - **A row exists** when the monitor reported at least 12 of 24 hours and its daily mean is at most 1,000 µg/m³. The 58 days above that are instrument faults.
 - **A fire** is a 0.1° square with at least one detection by the NOAA-20 satellite that day. NOAA's file mixes satellites that come and go, and counting all of them made 2026 look like the worst fire year only because GOES detections grew fifteen times over. NOAA-20 reports steadily from October 2018 on, so a count means the same thing in every year.
 - **Upwind** means within 45° of the direction the wind comes from, out to 1,500 km. The fires behind New York's smoke in June 2023 were 800 to 1,000 km away.
+- **The air tomorrow brings** is found by stepping back along tomorrow's wind for 24 hours at 1.5 times its speed, because smoke rides above the ground where wind is faster. `pm25_upwind_tomorrow` is the mean of the monitors around that point, closest counting most. It uses readings up to the end of the row's day and none after, whatever the other monitors' time zones.
 - **Weather** is the nearest land point of the grid. A monitor on the coast would otherwise get the wind over the sea.
 - **A smoke day** needs a smoke outline overhead and a daily mean at or above the 95th percentile of that place's earlier smoke-free days in the same season. With an outline and a reading in the middle range, `smoke_day` is null.
 - **Tomorrow** is the next calendar day for the same monitor. If the monitor was silent that day, the targets are null.
@@ -69,8 +71,11 @@ The full table cuts the PM2.5 error by 19% against "tomorrow equals today". Most
 
 Recall matters more than precision here. "Tomorrow equals today" catches 58% of smoke days and none of the days smoke arrives, which are 42% of them. Alerting on the same 5% of days, the full model catches 63%. Alerting on 9% of days it catches 80%, and 55% of the arrivals. Alerting on 15% it catches 90%, and 77% of the arrivals.
 
+The table above predates `pm25_last_hour`, `pm25_nearby_change` and `pm25_upwind_tomorrow`. What they add is in [MODEL_RESULTS.md](pipeline/MODEL_RESULTS.md).
+
 ## Gaps
 
+- `pm25_upwind_tomorrow` is null for about 11% of rows, where no monitor is close enough to that point. `pm25_last_hour` is null for 3% and `pm25_nearby_change` for 1%.
 - The fire columns are null before 2018-10-01, when NOAA-20 enters NOAA's file, and on 13 later days it reported nothing: 240,807 rows, 6.6% of the table.
 - `pbl_height` is null for October 2026: 43,198 rows. NOAA's file has no values that month.
 - `smoke_overhead` is null on 2023-05-12, the one day NOAA did not analyse: 1,154 rows.

@@ -420,6 +420,50 @@ class DatasetTest(unittest.TestCase):
         # No fires anywhere that day is zero fires, not unknown
         self.assertEqual(fire_features(lat, lon, [north], fire_lat[:0], fire_lon[:0])[:3].tolist(), [[CAP] * 3, [0] * 3, [0] * 3])
 
+    def test_nearby_air_stops_at_the_end_of_the_monitors_day(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from pipeline.nearby import nearby_columns
+
+        np = self.np
+        # "west" is 100 km west of "home" and one time zone behind, so its day ends an hour later.
+        # Its last reading comes after home's day is over and must not be used.
+        table = pa.table({
+            "date": [date(2025, 7, 1)] * 3,
+            "id": ["remote", "home", "west"],
+            "first_hour_utc": [datetime(2025, 7, 1, h, tzinfo=timezone.utc) for h in (6, 6, 7)],
+            "latitude": [40.0, 40.0, 40.0],
+            "longitude": [-80.0, -100.0, -100 - 100 / (111.2 * np.cos(np.radians(40)))],
+            "mean": [5.0, 10.0, 60.0],
+            "hourly": [[5.0] * 24, [8.0] * 23 + [20.0], [10.0] * 17 + [50.0] * 6 + [999.0]],
+        })
+        wind = 100 / (1.5 * 86.4)  # carries smoke from west to home in a day
+        with tempfile.TemporaryDirectory() as folder, mock.patch("builtins.print"):
+            (Path(folder) / "pm25").mkdir()
+            pq.write_table(table, Path(folder) / "pm25" / "2025.parquet")
+            columns = nearby_columns(Path(folder), [2025], table, 1000, np.array([0, wind, np.nan]), np.zeros(3))
+        self.assertEqual(columns["pm25_last_hour"].tolist(), [5, 20, 999])
+        # Home hears west go from 10 to 50. Nobody is near "remote".
+        np.testing.assert_allclose(columns["pm25_nearby_change"], [np.nan, 40, 2.4], atol=1e-4)
+        # No wind reading means no upwind value, and nothing is known upwind of "remote".
+        np.testing.assert_allclose(columns["pm25_upwind_tomorrow"], [np.nan, 50, np.nan], atol=1e-4)
+
+    def test_upwind_reads_the_side_tomorrows_wind_comes_from(self):
+        from pipeline.nearby import nearby_features
+
+        np = self.np
+        # Home reads 999. The monitors 300 km west, east, south and north of it read 10, 20, 30 and 40.
+        north, east = 300 / 111.2, 300 / (111.2 * np.cos(np.radians(40)))
+        monitor_lat = np.array([40, 40, 40, 40 - north, 40 + north])
+        monitor_lon = np.array([-100, -100 - east, -100 + east, -100, -100])
+        hours = np.tile([999.0, 10, 20, 30, 40], (24, 1))
+        wind = 300 / (1.5 * 86.4)  # covers 300 km in a day
+        u, v = np.array([[wind, -wind, 0, 0], [0, 0, wind, -wind]])
+        home = np.zeros(4, dtype=int)
+        *_, upwind = nearby_features(np.full(4, 40.0), np.full(4, -100.0), u, v, home, monitor_lat, monitor_lon, hours)
+        self.assertEqual(upwind.round().tolist(), [10, 20, 30, 40])
+
     def test_cutoff_keeps_targets_and_splits_by_tomorrow(self):
         import pyarrow as pa
 

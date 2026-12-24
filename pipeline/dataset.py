@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from pipeline import weather
+from pipeline import nearby, weather
 from pipeline.tables import codes, ordinals, parse_years
 from pipeline.weather import KM_PER_DEGREE
 
@@ -40,6 +40,7 @@ SCHEMA = pa.schema(
         ("pm25_normal", pa.float32()),
         ("smoke_overhead", pa.int8()),
         ("smoke_day", pa.bool_()),
+        *[(name, pa.float32()) for name in nearby.COLUMNS],
         ("fire_nearest_km", pa.float32()),
         *[(name, pa.int32()) for name in FIRE_COLUMNS[1:]],
         *[(name, pa.float32()) for name in weather.COLUMNS],
@@ -53,7 +54,7 @@ SCHEMA = pa.schema(
 def read_monitor_days(cache, years, through):
     keys = ["date", "id"]
     label_columns = ["state", "country", "latitude", "longitude", "hours", "mean", "hms", "normal", "smoke"]
-    extra_columns = ["name", "temporary", "max"]
+    extra_columns = ["name", "temporary", "max", "first_hour_utc"]
     tables = []
     for year in years:
         labels = pq.read_table(cache / "labels" / f"{year}.parquet", columns=keys + label_columns)
@@ -195,8 +196,10 @@ def build(cache, years, through):
     lon = table["longitude"].to_numpy().astype(np.float32)
     weather_values = weather.daily_columns(cache, years, days, lat, lon)
     fires = fire_columns(cache, years, days, lat, lon, weather_values)
+    wind_tomorrow = weather_values["wind_u_tomorrow"], weather_values["wind_v_tomorrow"]
+    recent = nearby.nearby_columns(cache, years, table, MAX_PM25, *wind_tomorrow)
     columns = {name: table[name] for name in table.column_names}
-    for name, values in (weather_values | fires).items():
+    for name, values in (weather_values | fires | recent).items():
         columns[name] = pa.array(values, from_pandas=True)
     return pa.table(columns, schema=SCHEMA)
 

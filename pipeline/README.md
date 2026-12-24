@@ -13,7 +13,7 @@ $run pipeline.dataset     --through 2026-11-30                    # weather, fir
 $run unittest pipeline.test_pipeline
 ```
 
-The first three take a few minutes each and only need rerunning for new days. `pipeline.dataset` takes about 90 seconds. It downloads any weather file it lacks (3.1 GB for 2018 to 2026) and stops with an error if a source ends before `--through`. Weather is the source that ends first: NOAA adds a month of NARR a week or so after the month closes. To extend the table, delete the current year's files in `pipeline/cache/weather/` and run it again with a later date.
+The first three take a few minutes each and only need rerunning for new days. `pipeline.dataset` takes about three minutes. It downloads any weather file it lacks (3.1 GB for 2018 to 2026) and stops with an error if a source ends before `--through`. Weather is the source that ends first: NOAA adds a month of NARR a week or so after the month closes. To extend the table, delete the current year's files in `pipeline/cache/weather/` and run it again with a later date.
 
 | Step | Reads | Writes in `pipeline/cache/` |
 |---|---|---|
@@ -28,6 +28,26 @@ The first three take a few minutes each and only need rerunning for new days. `p
 - Targets are `pm25_tomorrow` and `smoke_day_tomorrow`. Drop the rows where the one being trained is null.
 - Every other column is known by the end of the row's day, except the `_tomorrow` weather. In training that is what the weather turned out to be. The live model will be given a forecast for the same columns.
 - The baseline to beat is "tomorrow equals today".
+
+### Train, evaluate and replay a day
+
+From the repository root with the table already built, use Python 3.11+ in a virtual environment.
+
+```sh
+uv pip install -r requirements.txt
+python -m pipeline.train
+python -m pipeline.evaluate --split tune
+python -m pipeline.forecast --date 2026-07-15 --output pipeline/cache/models/2026-07-15.csv
+python -m unittest pipeline.test_pipeline pipeline.test_forecast
+```
+
+`pipeline.train` writes the 2025 persistence scores to `baseline.json` before fitting. It saves two XGBoost models, `pm25.ubj` and `smoke.ubj`, plus the feature names, dataset checksum, settings, thresholds and tuning results in `training.json`. Outputs default to the ignored `pipeline/cache/models/`. Pass `--models PATH` to all three commands to keep a separate run. Each accepts `--dataset PATH` too.
+
+The forecast date is the day being predicted. The command reads the preceding local day, prints the ten highest smoke probabilities and optionally writes every monitor to CSV. Add `--id` with a deployment ID for one monitor. The CSV includes observed outcomes where available. The models use the same 34 inputs for fitting and replay. Missing inputs stay missing and neither target is a feature.
+
+This is a historical replay with recorded weather. A live forecast would need forecast weather, with the upwind fire counts and upwind PM2.5 recomputed from those winds, and would run once the local day has ended. Each prediction describes a monitor location. The model does not trace an individual fire's plume.
+
+`python -m pipeline.evaluate --split test` scores the frozen models once on the holdout. The [first model](MODEL_RESULTS.md) has already used 2026, and the current one has not been scored on it. Use 2025 for development. Evaluation writes `tune.json` or `test.json` with overall, regional and seasonal metrics and a probability calibration table.
 
 ## The inputs
 
