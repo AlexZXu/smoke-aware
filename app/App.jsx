@@ -4,16 +4,19 @@ import React from "react"
 import dynamic from "next/dynamic"
 import useSWR from "swr"
 import { Public_Sans } from "next/font/google"
+import AboutPanel from "./panels/AboutPanel"
+import DataPanel from "./panels/DataPanel"
 import DateBar from "./panels/DateBar"
 import LayersPanel from "./panels/LayersPanel"
 import MonitorPanel from "./panels/MonitorPanel"
 import { Ranking } from "./panels/MonitorList"
+import PlacePanel from "./panels/PlacePanel"
 import Search from "./panels/Search"
 import TablePanel from "./panels/TablePanel"
 import Icon from "./panels/icons"
 import { METRICS, SMOKE, format, measure, stepOf } from "./map/scales"
 import { photoTiles } from "./map/style"
-import { useView } from "./lib/view"
+import { placeText, useView } from "./lib/view"
 import { addDays } from "./lib/dates"
 
 const publicSans = Public_Sans({ subsets: ["latin", "latin-ext"] })
@@ -109,24 +112,39 @@ export default function App() {
 
     const onDate = React.useCallback((next) => setView({ date: next == latest ? null : next }), [setView, latest])
     const onHour = React.useCallback((hour) => setView({ hour }), [setView])
+    // While downloading, a click on the map chooses the monitor to download. Clicking on nothing closes whatever is open.
+    const keep = view.panel == "data" ? "data" : null
     const onSelect = React.useCallback((id) => {
-        setView({ monitor: id })
+        setView({ monitor: id, panel: keep, ...(id == null && !keep ? { place: null, charts: null } : {}) })
+        setSheet(null)
+    }, [setView, keep])
+    const onPlace = React.useCallback((place) => {
+        setView({ place: placeText(place), monitor: null, charts: null, panel: null })
         setSheet(null)
     }, [setView])
     const layerKey = view.layers.join()
     const layers = React.useMemo(() => layerKey.split(","), [layerKey])
 
-    const open = view.monitor != null
-    const charts = open && latest ? view.charts : null
+    const charts = view.monitor != null && !view.panel && latest ? view.charts : null
+    const open = view.monitor != null || view.place != null || view.panel != null
     // px, the width of the right panel. Charts need more of it than numbers do.
-    const side = charts ? Math.round(Math.min(460, Math.max(380, window.innerWidth * 0.32))) : 284
+    const side = charts ? Math.round(Math.min(460, Math.max(380, window.innerWidth * 0.32))) : view.panel ? 320 : 284
     const padding = wide ? { top: 0, left: 280, right: side + 16, bottom: 40 } : { top: 64, left: 0, right: 0, bottom: open ? 380 : 90 }
     const failed = error ?? timelineError
     const onClose = React.useCallback(() => setView({ table: null }), [setView])
 
     const layersPanel = <LayersPanel monitors={monitors} metric={view.metric} base={view.base} layers={layers} smoke={day?.smoke} photo={photo ?? {}} onView={setView} />
-    const monitorPanel = <MonitorPanel id={view.monitor} monitor={selected} info={info} date={date} hour={view.hour} live={live} latest={latest} history={history} historyLoading={historyLoading} charts={charts} fetcher={fetcher} onView={setView} onClose={() => setView({ monitor: null, charts: null })} />
+    const monitorPanel = <MonitorPanel id={view.monitor} monitor={selected} info={info} date={date} hour={view.hour} live={live} latest={latest} history={history} historyLoading={historyLoading} charts={charts} fetcher={fetcher} onView={setView} onBack={view.place && (() => setView({ monitor: null }))} onClose={() => setView({ monitor: null, charts: null, place: null })} />
     const dateBar = <DateBar timeline={timeline} date={date} hour={view.hour} loading={isLoading} onDate={onDate} onHour={onHour} />
+    const onPanel = (panel) => { setView({ panel: view.panel == panel ? null : panel }); setSheet(null) }
+    const closePanel = () => setView({ panel: null })
+    const openPanel = view.panel == "about" ? <AboutPanel onClose={closePanel} />
+        : view.panel == "data" ? latest && <DataPanel monitor={info} date={date} latest={latest} onSelect={onSelect} onClose={closePanel} />
+        : view.monitor != null ? monitorPanel
+        : view.place && <PlacePanel place={view.place} monitors={monitors} hour={view.hour} live={live} onSelect={onSelect} onClose={() => setView({ place: null })} />
+    const tabs = [["data", "Download data", "download"], ["about", "About", "info"]].map(([name, label, icon]) => (
+        <button key={name} type="button" aria-pressed={view.panel == name} className="flex h-9 items-center justify-center gap-2 rounded-lg px-3 font-medium hover:bg-white/10 aria-pressed:bg-white/[0.16] max-[1023px]:h-10 max-[1023px]:flex-1" onClick={() => onPanel(name)}><Icon name={icon} className="size-4" />{label}</button>
+    ))
     const listPanel = (
         <>
             <h2 className="px-4 pb-2 pt-3.5 text-[15px] font-semibold leading-5">Highest {view.metric == "pm25" ? "PM2.5" : METRICS[view.metric].label.toLowerCase()}</h2>
@@ -139,33 +157,34 @@ export default function App() {
 
     return (
         <main className={`map-page fixed inset-0 overflow-hidden bg-space text-white antialiased ${publicSans.className}`}>
-            <Globe monitors={monitors} smoke={day?.smoke} metric={view.metric} base={view.base} photoDate={photo?.date} layers={layers} selected={selected ?? info} padding={padding} onSelect={onSelect} onHover={setHover} />
+            <Globe monitors={monitors} smoke={day?.smoke} metric={view.metric} base={view.base} photoDate={photo?.date} layers={layers} selected={selected ?? info} place={view.place} padding={padding} onSelect={onSelect} onHover={setHover} />
             <Tooltip hover={hover} monitors={monitors} smoke={day?.smoke} metric={view.metric} />
 
             {wide ? (
                 <>
                     <div className="panel absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-64 flex-col">
-                        <h1 className="flex items-center gap-2.5 px-4 pb-2.5 pt-3.5 text-base font-semibold leading-5"><img src="/icon.svg" alt="" className="size-6" />Smoke Aware</h1>
-                        <div className="mx-3 mb-1 rounded-md bg-white/[0.09]"><Search onPick={(monitor) => onSelect(monitor.id)} /></div>
+                        <h1 className="flex items-center gap-2.5 px-4 pb-3 pt-3.5 text-base font-semibold leading-6"><img src="/icon.svg" alt="" className="size-6" />Smoke Aware</h1>
+                        <div className="mx-3 mb-1 rounded-md bg-white/[0.09]"><Search onPick={(monitor) => onSelect(monitor.id)} onPlace={onPlace} /></div>
                         <div className="min-h-0 overflow-auto">{layersPanel}</div>
                     </div>
-                    <div className="panel absolute right-4 top-4 flex flex-col" style={{ width: side, maxHeight: "calc(100% - 80px)", height: charts ? 820 : open ? "auto" : 527 }}>{open ? monitorPanel : listPanel}</div>
+                    <nav aria-label="More" className="panel absolute left-[284px] top-4 z-10 flex gap-1 p-1">{tabs}</nav>
+                    <div className="panel absolute right-4 top-4 flex flex-col" style={{ width: side, maxHeight: "calc(100% - 80px)", height: charts ? 820 : open ? "auto" : 527 }}>{open ? openPanel : listPanel}</div>
                     <div className="pointer-events-none absolute bottom-4 left-[288px] z-10 flex justify-center" style={{ right: side + 32 }}><div className="pointer-events-auto w-[340px] max-w-full">{dateBar}</div></div>
                 </>
             ) : (
                 <>
                     <div className="panel absolute inset-x-2 top-2 z-10 flex items-center p-1">
-                        <Search onPick={(monitor) => onSelect(monitor.id)} />
+                        <Search onPick={(monitor) => onSelect(monitor.id)} onPlace={onPlace} />
                         <button type="button" className="icon-button" aria-label="Layers" aria-expanded={sheet == "layers"} onClick={() => setSheet(sheet == "layers" ? null : "layers")}><Icon name="layers" /></button>
                         <button type="button" className="icon-button" aria-label="Highest readings" aria-expanded={sheet == "list"} onClick={() => setSheet(sheet == "list" ? null : "list")}><Icon name="list" /></button>
                     </div>
                     <div className="pointer-events-none absolute inset-x-2 bottom-2 top-[66px] flex flex-col justify-end gap-2 [&>*]:pointer-events-auto">
                         {sheet && (
                             <div className="panel panel-solid flex min-h-0 flex-1 flex-col">
-                                {sheet == "layers" ? <div className="overflow-auto">{layersPanel}</div> : listPanel}
+                                {sheet == "layers" ? <><div className="min-h-0 overflow-auto">{layersPanel}</div><nav aria-label="More" className="flex shrink-0 gap-1 border-t border-white/[0.12] p-1">{tabs}</nav></> : listPanel}
                             </div>
                         )}
-                        {open && !sheet && <div className={`panel flex min-h-0 flex-col ${charts ? "panel-solid flex-1" : "max-h-[45%]"}`}>{monitorPanel}</div>}
+                        {open && !sheet && <div className={`panel flex min-h-0 flex-col ${charts ? "panel-solid flex-1" : view.panel ? "panel-solid max-h-full" : "max-h-[50%]"}`}>{openPanel}</div>}
                         {dateBar}
                     </div>
                 </>

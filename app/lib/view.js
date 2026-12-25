@@ -8,14 +8,27 @@ import { isDate } from "./dates"
 export const LAYERS = { smoke: "Smoke", fires: "Fires", incidents: "Named fires", wind: "Wind direction" }
 const HIDDEN = ["wind"]  // off until asked for
 export const RANGES = { day: "Day", week: "Week", year: "Year", all: "All", years: "By year" }
+const PANELS = ["data", "about"]
 const BASES = ["sharp", "photo", "plain"]
+
+// "42.19,-122.71,Ashland, Oregon"
+function placeFrom(text) {
+    const [latitude, longitude, ...name] = (text ?? "").split(",")
+    const place = { latitude: parseFloat(latitude), longitude: parseFloat(longitude), name: name.join(",") }
+    return Math.abs(place.latitude) <= 90 && Math.abs(place.longitude) <= 180 && place.name ? place : null
+}
+// Two decimals are about a kilometre, enough to find the monitors around a place without giving away an address
+export const placeText = ({ latitude, longitude, name }) => `${latitude.toFixed(2)},${longitude.toFixed(2)},${name}`
 
 // Everything that decides what is on screen lives in the address, so any view can be linked to
 export function useView() {
     const params = useSearchParams()
     const hour = Number(params.get("hour") ?? NaN)
     const layers = params.has("layers") ? params.get("layers").split(",") : Object.keys(LAYERS).filter((name) => !HIDDEN.includes(name))
+    const place = params.get("place")
     const view = {
+        place: React.useMemo(() => placeFrom(place), [place]),
+        panel: PANELS.includes(params.get("panel")) ? params.get("panel") : null,
         date: isDate(params.get("date")) ? params.get("date") : null,  // null is the latest day
         monitor: params.get("monitor"),
         metric: params.get("color") in METRICS ? params.get("color") : "pm25",

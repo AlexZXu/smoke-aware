@@ -7,7 +7,7 @@ import { Dot } from "./MonitorList"
 import Chart from "../charts/Chart"
 import { DAY, HOUR, cut, inWindow, timesFrom, windowAround } from "../charts/data"
 import { NORMAL, barsOf, topOf } from "../charts/look"
-import { SMOKE, colorOf, compass, stepOf } from "../map/scales"
+import { SMOKE, colorOf, compass, format, stepOf } from "../map/scales"
 import { addDays, shortDate, toTime } from "../lib/dates"
 
 const YEAR = 365
@@ -30,7 +30,7 @@ function Small({ title, name, first, step, values, normal, selected, onOpen, onP
     )
 }
 
-export default function MonitorPanel({ id, monitor, info, date, hour, live, latest, history, historyLoading, charts, fetcher, onView, onClose }) {
+export default function MonitorPanel({ id, monitor, info, date, hour, live, latest, history, historyLoading, charts, fetcher, onView, onBack, onClose }) {
     const [hovered, setHovered] = React.useState(null)  // what the charts have under the pointer
     const reading = hovered && charts ? hovered.value : monitor?.reading
     // The year stays put while the day moves inside it
@@ -66,7 +66,7 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
     return (
         <section aria-label="Monitor" className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-start pl-4 pr-1.5 pt-1.5">
-                {charts && <button type="button" className="icon-button -ml-2.5" aria-label="Back to details" onClick={() => onView({ charts: null })}><Icon name="left" className="size-4" /></button>}
+                {(charts || onBack) && <button type="button" className="icon-button -ml-2.5" aria-label={charts ? "Back to details" : "Back to the place"} onClick={charts ? () => onView({ charts: null }) : onBack}><Icon name="left" className="size-4" /></button>}
                 <h2 className="mr-auto min-w-0 py-2 text-[15px] font-semibold leading-5">{state ? `${name}, ${state}` : name}</h2>
                 <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" className="size-4" /></button>
             </div>
@@ -75,7 +75,7 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
                 {(monitor || hovered) && (
                     <>
                         <div className="flex items-baseline gap-1.5">
-                            <span className="text-4xl font-semibold">{reading ?? "–"}</span>
+                            <span className="text-4xl font-semibold">{format("pm25", reading)}</span>
                             <span className="text-[13px] text-dim">µg/m³</span>
                         </div>
                         <p className="flex items-center gap-2 pb-3.5 pt-1">

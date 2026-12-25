@@ -17,17 +17,6 @@ const WRCC_NUMBERS = {
 }
 const FIRST_HOUR = 23
 
-// Returns { rows, updated, sources }. rows is empty when there is nothing for that day.
-export async function loadDay(year, month, day) {
-    const date = new Date(Date.UTC(year, month - 1, day))
-    if (isNaN(date) || date.getUTCDate() != day) {
-        return { rows: [] }
-    }
-
-    const key = date.toISOString().slice(0, 10)
-    return key <= LAST_WRCC_DAY ? loadWrccDay(key) : loadAirfireDay(key)
-}
-
 // What the map draws besides monitors: { plumes, fires, incidents, updated, sources }.
 // null when there is no file for that day. Each of the three is null until its source has the day.
 export async function loadSmoke(year, month, day) {
@@ -45,32 +34,6 @@ export async function loadSmoke(year, month, day) {
         throw new Error(`smoke for ${key} returned ${res.status}`)
     }
     return res.json()
-}
-
-async function loadAirfireDay(key) {
-    const res = await fetch(`${DATA_URL}/days/${key.slice(0, 4)}/${key}.json`, { next: { revalidate: 900 } })
-    if (res.status == 404) {
-        return { rows: [] }
-    }
-    if (!res.ok) {
-        throw new Error(`data for ${key} returned ${res.status}`)
-    }
-
-    const data = await res.json()
-    const rows = data.monitors.map((m) => ({
-        stationId: m.id,
-        name: m.name,
-        state: m.state,
-        latitude: m.latitude,
-        longitude: m.longitude,
-        ConcentrationMean: m.mean,
-        ConcentrationMax: m.max,
-        ConcentrationMin: m.min,
-        hours: m.hours,
-        qcReportLink: "",
-        hourly: m.hourly,
-    }))
-    return { rows, updated: data.updated, sources: data.sources }
 }
 
 async function loadWrccDay(key) {

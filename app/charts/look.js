@@ -1,4 +1,4 @@
-import { colorOf, stepOf } from "../map/scales"
+import { METRICS, colorOf, stepOf } from "../map/scales"
 
 export const NORMAL = "#fff"
 export const LINE = "#8cc0f5"
@@ -11,6 +11,13 @@ export const barColor = (value) => value == null ? null : ON_PANEL[stepOf("pm25"
 // A year of these sit side by side, so ordinary days step back further than they do as bars
 const IN_GRID = { "Good": "rgb(255 255 255 / 0.14)", "Moderate": "rgb(220 203 63 / 0.5)" }
 export const cellColor = (value) => value == null ? null : IN_GRID[stepOf("pm25", value)[2]] ?? barColor(value)
+
+// The same steps on the US air quality index
+const INDEX = [[301, "Hazardous"], [201, "Very unhealthy"], [151, "Unhealthy"], [101, "Unhealthy for sensitive groups"], [51, "Moderate"], [-Infinity, "Good"]]
+export function aqiColor(value) {
+    const [, name] = INDEX.find(([low]) => value >= low)
+    return ON_PANEL[name] ?? METRICS.pm25.steps.find(([, , label]) => label == name)[1]
+}
 
 export const barsOf = (values) => ({ values, colors: values.map(barColor) })
 

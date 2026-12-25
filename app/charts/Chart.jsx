@@ -19,7 +19,11 @@ function ticks(from, to, width) {
         const step = width > 330 ? 3 : width > 180 ? 6 : 12
         return Array.from({ length: 24 / step }, (_, i) => [from + i * step * HOUR, `${(i * step) % 12 || 12} ${i * step < 12 ? "am" : "pm"}`])
     }
-    if (days <= 7) return Array.from({ length: days }, (_, i) => [from + i * DAY, `${width > 330 ? `${label(from + i * DAY, { weekday: "short" })} ` : ""}${label(from + i * DAY, { day: "numeric" })}`])
+    if (days <= 7) {
+        const midnight = Math.ceil(from / DAY) * DAY
+        const wide = width / days > 47
+        return Array.from({ length: Math.ceil((to - midnight) / DAY) }, (_, i) => midnight + i * DAY).map((time) => [time, `${wide ? `${label(time, { weekday: "short" })} ` : ""}${label(time, { day: "numeric" })}`])
+    }
 
     const start = new Date(from * 1000)
     const found = []
@@ -112,7 +116,7 @@ function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, 
 
         const click = () => { const i = under(u); if (i != null) latest.current.onPick?.(i) }
         u.over.addEventListener("click", click)
-        u.over.style.cursor = "pointer"
+        if (latest.current.onPick) u.over.style.cursor = "pointer"
         const observer = new ResizeObserver(([entry]) => u.setSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
         observer.observe(element)
         return () => { observer.disconnect(); u.destroy(); latest.current.onHover?.(null) }

@@ -1,7 +1,7 @@
 "use client"
 
 import React from "react"
-import { AttributionControl, Map as MapLibreMap, setWorkerUrl } from "maplibre-gl"
+import { AttributionControl, Map as MapLibreMap, Marker, setWorkerUrl } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { buildStyle, photoTiles } from "./style"
 import { colorOf, weightOf } from "./scales"
@@ -12,6 +12,8 @@ setWorkerUrl("/maplibre-gl-worker.mjs")
 const HOME = { center: [-97, 41], zoom: 2.9 }
 const HOVERABLE = ["incidents", "monitors", "fires"]
 const DRAWN_BY = { smoke: ["smoke", "smoke-edge"], fires: ["fires"], incidents: ["incidents"], wind: ["wind"] }
+
+const PIN = '<svg viewBox="0 0 24 30" width="24" height="30" aria-hidden="true"><path d="M12 29S2.5 18.5 2.5 11.5a9.5 9.5 0 0119 0C21.5 18.5 12 29 12 29z" fill="#fff" stroke="#1b1e20" stroke-width="1.5"/><circle cx="12" cy="11.5" r="3.5" fill="#1b1e20"/></svg>'
 
 // Place names are drawn on the map in the page's own font
 const fontOf = (element) => getComputedStyle(element).fontFamily.split(",")[0].replaceAll(/["']/g, "")
@@ -83,7 +85,7 @@ function monitorFeatures(monitors, metric) {
     }))
 }
 
-export default function Globe({ monitors, smoke, metric, base, photoDate, layers, selected, padding, onSelect, onHover }) {
+export default function Globe({ monitors, smoke, metric, base, photoDate, layers, selected, place, padding, onSelect, onHover }) {
     const container = React.useRef(null)
     const mapRef = React.useRef(null)
     const handlers = React.useRef({})
@@ -196,6 +198,18 @@ export default function Globe({ monitors, smoke, metric, base, photoDate, layers
         map.easeTo({ center, zoom: Math.max(map.getZoom(), 5.5), duration: still ? 0 : 900 })
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [target])
+
+    // A place gets a pin and a closer look
+    React.useEffect(() => {
+        if (!place) return
+        const map = mapRef.current
+        const center = [place.longitude, place.latitude]
+        const pin = Object.assign(document.createElement("div"), { innerHTML: PIN, title: place.name })
+        const marker = new Marker({ element: pin, anchor: "bottom" }).setLngLat(center).addTo(map)
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        map.easeTo({ center, zoom: Math.max(map.getZoom(), 7), duration: still ? 0 : 900 })
+        return () => marker.remove()
+    }, [place])
 
     // MapLibre sets its own position on the element it is given, so the size comes from the one around it
     return (
