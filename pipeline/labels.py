@@ -31,15 +31,20 @@ def inside(ring, x, y):
     return np.logical_xor.reduce(crosses, axis=0)
 
 
-def load_outlines(cache, years):
-    starts, ends, levels, rings, boxes = [], [], [], [], []
-    analysed = set()
+def read_outlines(cache, years):
     for year in years:
         coverage = pq.read_table(cache / "hms_days" / f"{year}.parquet").to_pylist()
+        yield coverage, pq.read_table(cache / "hms_smoke" / f"{year}.parquet").to_pylist()
+
+
+def collect_outlines(batches):
+    """batches of (rows per day in NOAA's files, outlines), as export_hms.load_day gives them."""
+    starts, ends, levels, rings, boxes = [], [], [], [], []
+    analysed = set()
+    for coverage, outlines in batches:
         published = {row["date"] for row in coverage if row["smoke"] is not None}
         analysed.update(row["date"] for row in coverage if row["smoke"] == 0)
-        outlines = pq.read_table(cache / "hms_smoke" / f"{year}.parquet")
-        for outline in outlines.to_pylist():
+        for outline in outlines:
             # Some files repeat only the previous day's analysis.
             day = outline["date"]
             if day in published and outline["start"].date() >= day:
@@ -75,8 +80,7 @@ def overhead(outlines, first_hour, x, y):
     return level
 
 
-def smoke_levels(table, cache, years):
-    outlines, analysed = load_outlines(cache, years)
+def smoke_levels(table, outlines, analysed):
     first_hour = table["first_hour_utc"].cast(pa.int64()).to_numpy() // 3_600_000
     lon, lat = table["longitude"].to_numpy(), table["latitude"].to_numpy()
     days = ordinals(table["date"])
@@ -107,12 +111,13 @@ def quantiles(sorted_means, mean):
     return [*thresholds, rank]
 
 
-def own_normals(days, means, free):
+def own_normals(days, means, free, start=0):
+    """Normals for the rows from `start` on. The rows before it only supply earlier readings."""
     free_days, free_means = days[free], means[free]
     if len(free_days) < MIN_DAYS:
-        return [None] * len(days)
+        return [None] * (len(days) - start)
     normals = []
-    for day, mean in zip(days, means):
+    for day, mean in zip(days[start:], means[start:]):
         windows = season_window(free_days, date.fromordinal(int(day)))
         samples = [free_means[window] for window in windows]
         if sum(map(len, samples)) < MIN_DAYS:
@@ -137,7 +142,8 @@ def state_normals(states, day_of_year, means):
     return normals
 
 
-def seasonal_normals(table, means, levels):
+def seasonal_normals(table, means, levels, since=0):
+    """since is the first day, as an ordinal, that needs a normal. Earlier rows are left empty."""
     free = (levels == 0) & ~np.isnan(means)
     days = ordinals(table["date"])
     day_of_year = pc.day_of_year(table["date"]).to_numpy() - 1
@@ -151,8 +157,11 @@ def seasonal_normals(table, means, levels):
     normals = np.full((len(table), len(NORMAL_COLUMNS)), np.nan, dtype=np.float32)
     basis = np.full(len(table), None, dtype=object)
     for rows in np.split(order, np.flatnonzero(np.diff(places[order])) + 1):
-        local = own_normals(days[rows], means[rows], free[rows])
-        for i, normal in zip(rows, local):
+        start = days[rows].searchsorted(since)
+        if start == len(rows):
+            continue
+        local = own_normals(days[rows], means[rows], free[rows], start)
+        for i, normal in zip(rows[start:], local):
             if normal is not None:
                 normals[i], basis[i] = normal, "own"
                 continue
@@ -183,7 +192,7 @@ def build(cache, years, through):
     )
     means = table["mean"].to_numpy().astype(np.float32)
     means[table["hours"].to_numpy() < MIN_HOURS] = np.nan
-    levels = smoke_levels(table, cache, years)
+    levels = smoke_levels(table, *collect_outlines(read_outlines(cache, years)))
     normals, basis = seasonal_normals(table, means, levels)
     smoke = [label(mean, level, normal) for mean, level, normal in zip(means, levels, normals)]
     result = table.select(MONITOR_COLUMNS)
