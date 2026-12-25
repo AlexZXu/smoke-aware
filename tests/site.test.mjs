@@ -109,6 +109,16 @@ test("CSV downloads forward cancellation signals and preserve quotes, zeros and 
     assert.ok(parts[1].endsWith(",,1\n"))
 })
 
+test("downloads leave out weather from the day in progress", async (t) => {
+    let weather_at
+    t.mock.method(globalThis, "fetch", async () => Response.json({ monitors: [{ id: "a", mean: 7, temp: 21.5 }], weather_at }))
+    const row = async () => (await everyMonitor({ first: "2026-12-25", last: "2026-12-25", hourly: false, onProgress() {} })).parts[1]
+    assert.match(await row(), /^2026-12-25,a,.*,7,.*,21\.5,/)
+    weather_at = "2026-12-25T18:00Z"
+    assert.match(await row(), /^2026-12-25,a,.*,7,/)
+    assert.doesNotMatch(await row(), /21\.5/)
+})
+
 test("satellite photos fall back up to three days, including across product changes", async (t) => {
     const request = t.mock.method(globalThis, "fetch", async (url) => ({ ok: url.includes("/2015-12-31/") }))
     assert.deepEqual(await findPhoto(["photo", "2016-01-01"]), { date: "2015-12-31", exact: false })
