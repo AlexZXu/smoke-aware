@@ -25,7 +25,7 @@ export default function LayersPanel({ monitors, metric, base, layers, smoke, pho
             <section className="pb-3">
                 <h2 className="heading">Monitors</h2>
                 <div role="group" aria-label="What the monitors show">
-                    {Object.entries(METRICS).map(([name, { label }]) => (
+                    {Object.entries(METRICS).filter(([, { hidden }]) => !hidden).map(([name, { label }]) => (
                         <button key={name} type="button" aria-pressed={name == metric} disabled={name != metric && !has(name)} className="row" onClick={() => onView({ metric: name == "pm25" ? null : name })}>
                             {label}
                         </button>
