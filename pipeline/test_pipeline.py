@@ -669,6 +669,52 @@ class DailyTest(unittest.TestCase):
         self.assertEqual((timeline["unhealthy"][-1], timeline["smoke_days"][-2:]), (1, [1, 0]))
         self.assertEqual(len(timeline["monitors"]), 367)
 
+    def test_day_in_progress_gets_current_weather_every_four_hours(self):
+        from pipeline import current
+
+        calls = []
+
+        def fetch(query):
+            calls.append(query)
+            now = {"wind_speed_10m": 4, "wind_direction_10m": 270, "temperature_2m": 10 + len(calls),
+                   "relative_humidity_2m": 50, "boundary_layer_height": None}
+            return [{"current": now} for _ in query["latitude"].split(",")]
+
+        # Smoke over "a_1" on the 13th, none drawn over "b_1", and a fire 0.1 degrees from "a_1"
+        square = [[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]]
+        noon = datetime(2026, 12, 13, 18, tzinfo=timezone.utc)
+
+        def load_day(day):
+            plumes = [{"date": day, "start": noon, "end": noon, "density": "medium", "rings": [square]}] * (day.day == 13)
+            return {"date": day, "smoke": len(plumes), "fire": 1}, plumes, [{"longitude": 1.1, "latitude": 1.0, "satellite": "NOAA 20"}]
+
+        far = {**self.monitor("b_1", 6.0), "latitude": 50.0, "hours": 1}
+        self.write("days/2026/2026-12-13.json", {"date": "2026-12-13", "monitors": [self.monitor("a_1", 40.0), far]})
+        before = {name: self.read(name) for name in ("timeline.json", "history-now/a_1.json", "monitors.json")}
+        for hour, asked in ((14, 1), (17, 1), (18, 2)):
+            clock = mock.Mock(wraps=datetime)
+            clock.now.return_value = datetime(2026, 12, 13, hour, tzinfo=timezone.utc)
+            with mock.patch("sys.argv", ["current", "--out", self.out]), mock.patch("builtins.print"), mock.patch.object(
+                current, "load_day", load_day
+            ), mock.patch.object(current, "datetime", clock), mock.patch.object(current.recent, "fetch", fetch):
+                current.main()
+            self.assertEqual(len(calls), asked)
+        day = self.read("conditions", "2026", "2026-12-13.json")
+        self.assertEqual(day["updated"], "2026-12-13T18:00Z")
+        rows = {id: dict(zip(day["columns"], row)) for id, row in day["monitors"].items()}
+        a, b = rows["a_1"], rows["b_1"]
+        self.assertEqual([a[name] for name in ("wind", "wind_dir", "temp", "humidity", "mixing")], [4.0, 270, 12.0, 50, None])
+        self.assertEqual((a["normal"], a["smoke"], a["smoke_day"], a["fires_100km"]), (5.0, 2, None, 1))
+        self.assertEqual((b["smoke"], b["smoke_day"], b["fires_100km"]), (None, None, 0))
+        # The finished days are not touched, so the site keeps opening on the last of them
+        self.assertEqual({name: self.read(name) for name in before}, before)
+
+        self.write("days/2026/2026-12-14.json", {"date": "2026-12-14", "monitors": []})
+        clock.now.return_value = datetime(2026, 12, 14, tzinfo=timezone.utc)
+        with mock.patch("sys.argv", ["current", "--out", self.out]), mock.patch("builtins.print"), mock.patch.object(current, "datetime", clock):
+            current.main()
+        self.assertEqual(len(calls), 2)
+
     def test_runs_once_a_day_after_noaa_is_done(self):
         from pipeline import daily
 

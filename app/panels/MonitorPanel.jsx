@@ -1,11 +1,12 @@
 "use client"
 
 import React from "react"
+import useSWR from "swr"
 import Icon from "./icons"
 import MonitorCharts from "./MonitorCharts"
 import { Dot } from "./MonitorList"
 import Chart from "../charts/Chart"
-import { DAY, HOUR, cut, inWindow, timesFrom, windowAround } from "../charts/data"
+import { DAY, HOUR, cut, fetchNow, inWindow, timesFrom, windowAround } from "../charts/data"
 import { NORMAL, barsOf, topOf } from "../charts/look"
 import { SMOKE, colorOf, compass, format, stepOf } from "../map/scales"
 import { addDays, hourName, shortDate, toTime } from "../lib/dates"
@@ -43,6 +44,8 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
 
     const name = monitor?.name ?? info?.name ?? "Monitor"
     const state = monitor?.state ?? info?.state
+    const { data: now } = useSWR(live && monitor ? ["now", monitor.latitude, monitor.longitude] : null, fetchNow, { revalidateOnFocus: false, shouldRetryOnError: false })
+    const weather = live && now ? now : monitor
     // The large reading above carries the unit for the rest of the first group
     const groups = monitor ? [
         [
@@ -56,10 +59,10 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
             ["Fires within 500 km", text(monitor.fires_500km)],
         ],
         [
-            ["Wind", monitor.wind == null ? null : `${text(monitor.wind, "m/s", 1)}${monitor.wind_dir == null ? "" : ` ${compass(monitor.wind_dir)}`}`],
-            ["Temperature", text(monitor.temp, "°C", 1)],
-            ["Humidity", text(monitor.humidity, "%")],
-            ["Mixing height", text(monitor.mixing, "m")],
+            ["Wind", weather.wind == null ? null : `${text(weather.wind, "m/s", 1)}${weather.wind_dir == null ? "" : ` ${compass(weather.wind_dir)}`}`],
+            ["Temperature", text(weather.temp, "°C", 1)],
+            ["Humidity", text(weather.humidity, "%")],
+            ["Mixing height", text(weather.mixing, "m")],
         ],
     ].map((rows) => rows.filter(([, value]) => value != null)).filter((rows) => rows.length) : []
 

@@ -52,11 +52,12 @@ def read_past(out, states, before):
     return past.filter(pc.less(past["date"], before))
 
 
-def read_readings(out, days):
+def read_readings(out, days, least=MIN_HOURS):
+    """least is how many hours a monitor must have reported."""
     rows = []
     for day in days:
         for monitor in read_day(out, day)["monitors"]:
-            if monitor["hours"] < MIN_HOURS or monitor["mean"] > MAX_PM25:
+            if monitor["hours"] < least or monitor["mean"] > MAX_PM25:
                 continue
             start = datetime.fromtimestamp(day_start(day, monitor["timezone"]) * 3600, timezone.utc)
             names = ("id", "name", "state", "country", "latitude", "longitude")
@@ -102,11 +103,10 @@ def add_smoke(table, past, hms, first):
     return table
 
 
-def add_surroundings(table, hms, first, last):
-    """Weather and fires around each monitor."""
+def add_surroundings(table, hms, source):
+    """Weather and fires around each monitor. source(lat, lon) looks the weather up."""
     days = ordinals(table["date"])
     lat, lon = (table[name].to_numpy().astype(np.float32) for name in ("latitude", "longitude"))
-    source = partial(recent.sample, first, last)
     values = weather.daily_columns(None, None, days, lat, lon, source)
 
     def detections():
@@ -202,7 +202,7 @@ def main():
     # An outline's times can fall on the day before or after the one it is filed under
     hms = [load_day(day) for day in date_range(first - timedelta(days=1), last + timedelta(days=1))]
     table = add_smoke(table, past, hms, first)
-    table = add_surroundings(table, hms, first, last)
+    table = add_surroundings(table, hms, partial(recent.sample, first, last))
 
     # Everything is worked out before the first file changes
     columns = site_columns(table)

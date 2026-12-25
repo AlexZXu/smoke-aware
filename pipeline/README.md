@@ -33,6 +33,8 @@ python -m pipeline.export_site --through 2026-12-24   # history, conditions, tim
 
 Between those runs the update job keeps the published files current with `pipeline.daily`. Once a day, after 12:00 UTC, it adds the last four days to `conditions/`, `history-now/`, `monitors.json` and `timeline.json`. It works from the published files, NOAA and Open-Meteo, so it needs only `numpy` and `pyarrow` and none of `pipeline/cache/`. To fill in by hand, run `python -m pipeline.daily --out PATH --through 2026-12-24` on a checkout of the data branch. Open-Meteo reaches back about three months.
 
+`pipeline.current` gives the day in progress a `conditions/` file too, at most every four hours to stay inside Open-Meteo's free 10,000 places a day. Its weather is from the moment in `updated`, its fires are those seen so far, and it has no smoke-day label. `pipeline.daily` replaces it once the day is over.
+
 The two weather sources differ. Against NARR for late November 2026 at 60 monitors, Open-Meteo's GFS wind speed averaged 2.8 against 3.6 m/s and its mixing height 393 against 779 m. Temperature (7.0 against 6.2 °C) and humidity (69% against 76%) are closer. Seven other models showed the same pattern, so NARR is the one that runs high. The values are not adjusted. The models learned from NARR, so recent days carry no predictions.
 
 ## Training on it

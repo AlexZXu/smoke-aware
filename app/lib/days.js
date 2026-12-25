@@ -85,7 +85,8 @@ export async function loadMonitors(key) {
         const around = values && Object.fromEntries(conditions.columns.map((name, i) => [name, values[i]]))
         return { ...monitor, ...around }
     })
-    return { date: key, updated: day?.updated, sources: day?.sources, monitors }
+    // Only the day in progress has a time here. Its weather is from that moment, not the day's mean.
+    return { date: key, updated: day?.updated, weather_at: conditions?.updated, sources: day?.sources, monitors }
 }
 
 // One monitor's days since 2018 as { first, columns }, where every column holds one value per calendar day.

@@ -22,6 +22,8 @@ python3 -m pipeline.build_smoke --out "$out" || echo "smoke files were not updat
 # Weather, history, timeline and search, once a day. If this fails the rest is still published, then the job fails.
 daily=0
 python3 -m pipeline.daily --out "$out" || daily=$?
+# The day in progress. The next run tries again if this fails.
+python3 -m pipeline.current --out "$out" || echo "today's weather was not updated" >&2
 
 git -C "$out" add -A
 git -C "$out" -c user.name="smoke-aware data" -c user.email="actions@users.noreply.github.com" \
