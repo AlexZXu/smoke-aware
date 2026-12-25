@@ -18,7 +18,7 @@ import { DesktopLayout, PanelTabs, PhoneLayout, Tooltip, useMapLayout } from "./
 import { METRICS, measure } from "./map/scales"
 import { findPhoto } from "./map/style"
 import { placeText, useView } from "./lib/view"
-import { addDays } from "./lib/dates"
+import { addDays, lastFullDay } from "./lib/dates"
 import { fetcher } from "./lib/fetcher"
 
 const publicSans = Public_Sans({ subsets: ["latin", "latin-ext"] })
@@ -30,7 +30,8 @@ const KEEP_PREVIOUS = { ...CACHE, keepPreviousData: true }
 function useMapData(view) {
     const { data: timeline, error: timelineError } = useSWR("/api/timeline", fetcher, CACHE)
     const latest = timeline?.latest
-    const date = view.date ?? latest
+    const home = timeline && lastFullDay(timeline)
+    const date = view.date ?? home
     const live = date != null && date == latest
     const { data: day, error, isLoading } = useSWR(date ? `/api/day/${date}` : null, fetcher, KEEP_PREVIOUS)
     // Fetch the next day early so playing through days does not stutter
@@ -46,7 +47,7 @@ function useMapData(view) {
     const selected = monitors.find((monitor) => monitor.id == view.monitor)
     const info = known?.find((monitor) => monitor.id == view.monitor)
     return {
-        timeline, latest, date, live, day, photo, monitors, selected, info, history, historyLoading,
+        timeline, latest, home, date, live, day, photo, monitors, selected, info, history, historyLoading,
         isLoading, failed: error ?? timelineError,
     }
 }
@@ -98,12 +99,14 @@ export default function App() {
     const [hover, setHover] = React.useState(null)
     const [sheet, setSheet] = React.useState(null)  // the panel a phone has open, "layers" or "list"
     const data = useMapData(view)
-    const { timeline, latest, date, day, photo, monitors, selected, info, isLoading } = data
+    const { timeline, latest, home, date, day, photo, monitors, selected, info, isLoading } = data
     const layout = useMapLayout(view, latest)
     const layerKey = view.layers.join()
     const layers = React.useMemo(() => layerKey.split(","), [layerKey])
 
-    const onDate = React.useCallback((next) => setView({ date: next == latest ? null : next }), [setView, latest])
+    // The day the site opens on stays out of the address, so that link keeps up with the data
+    const onView = React.useCallback((changes) => setView(changes.date && changes.date == home ? { ...changes, date: null } : changes), [setView, home])
+    const onDate = React.useCallback((date) => onView({ date }), [onView])
     const onHour = React.useCallback((hour) => setView({ hour }), [setView])
     // While downloading, a click on the map chooses the monitor to download. Clicking on nothing closes whatever is open.
     const keep = view.panel == "data" ? "data" : null
@@ -130,9 +133,9 @@ export default function App() {
         search: <Search onPick={(monitor) => onSelect(monitor.id)} onPlace={onPlace} />,
         tabs: <PanelTabs panel={view.panel} onPanel={onPanel} />,
         layers: <LayersPanel monitors={monitors} metric={view.metric} base={view.base} layers={layers} smoke={day?.smoke} photo={photo ?? {}} onView={setView} />,
-        details: <Details view={view} data={data} charts={layout.charts} onSelect={onSelect} onView={setView} />,
+        details: <Details view={view} data={data} charts={layout.charts} onSelect={onSelect} onView={onView} />,
         list: <HighestReadings view={view} data={data} onSelect={onSelect} onShowAll={() => setView({ table: true })} />,
-        dateBar: <DateBar timeline={timeline} date={date} hour={view.hour} loading={isLoading} onDate={onDate} onHour={onHour} />,
+        dateBar: <DateBar timeline={timeline} home={home} date={date} hour={view.hour} loading={isLoading} onDate={onDate} onHour={onHour} />,
     }
 
     return (

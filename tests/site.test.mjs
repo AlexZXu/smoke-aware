@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import test from "node:test"
 import { cut, windowAround } from "../app/charts/data.js"
 import { everyMonitor } from "../app/lib/csv.js"
-import { addDays, hourName } from "../app/lib/dates.js"
+import { addDays, hourName, lastFullDay } from "../app/lib/dates.js"
 import { loadHours, loadMonitors, loadSmoke } from "../app/lib/days.js"
 import { fetcher } from "../app/lib/fetcher.js"
 import { findMonitors } from "../app/lib/places.js"
@@ -49,6 +49,13 @@ test("live, daily and hourly readings handle missing hours and instrument faults
     assert.equal(value("pm25", null, false), null)
     assert.equal(value("excess", 0, false), -1)
     assert.equal(value("chance", null, false), 45)
+})
+
+test("the site opens on the last day of the timeline", () => {
+    const timeline = { first: "2026-12-23", monitors: [5, 5], latest: "2026-12-25" }
+    assert.equal(lastFullDay(timeline), "2026-12-24")
+    assert.equal(lastFullDay({ ...timeline, latest: "2026-12-23" }), "2026-12-23")
+    assert.equal(lastFullDay({ latest: "2026-12-25" }), "2026-12-25")
 })
 
 test("map breakpoints and table precision remain distinct", () => {
