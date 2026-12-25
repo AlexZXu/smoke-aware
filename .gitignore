@@ -50,6 +50,7 @@ __pycache__/
 /progress/
 PLAN.md
 STATUS.md
+TRAINING_DATASET.md
 
 /app/lib/sample_data_txt
 /app/lib/sample_data_json
