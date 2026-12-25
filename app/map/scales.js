@@ -22,9 +22,10 @@ export const METRICS = {
         steps: steps(["#338ced", "#efefef", "#f6b9a8", "#ec7a63", "#d03b32", "#7d1416"], [-2, 2, 10, 25, 50]),
         value: (monitor, reading) => reading == null || monitor.normal == null ? null : reading - monitor.normal,
     },
-    predicted: { label: "Forecast", unit: "µg/m³", decimals: 1, calm: 0, steps: AQI },
+    // `hidden` keeps these two out of the left panel until there is a live forecast
+    predicted: { hidden: true, label: "Forecast", unit: "µg/m³", decimals: 1, calm: 0, steps: AQI },
     chance: {
-        label: "Smoke chance", unit: "%", decimals: 0, calm: 0, steps: steps(ORANGES, [10, 25, 50, 75]),
+        hidden: true, label: "Smoke chance", unit: "%", decimals: 0, calm: 0, steps: steps(ORANGES, [10, 25, 50, 75]),
         value: (monitor) => monitor.chance == null ? null : monitor.chance * 100,
     },
     wind: { label: "Wind speed", unit: "m/s", decimals: 1, steps: steps(BLUES, [1, 2, 4, 6, 9]) },

@@ -31,7 +31,7 @@ export function useView() {
         panel: PANELS.includes(params.get("panel")) ? params.get("panel") : null,
         date: isDate(params.get("date")) ? params.get("date") : null,  // null is the latest day
         monitor: params.get("monitor"),
-        metric: params.get("color") in METRICS ? params.get("color") : "pm25",
+        metric: params.get("color") in METRICS && !METRICS[params.get("color")].hidden ? params.get("color") : "pm25",
         base: BASES.includes(params.get("base")) ? params.get("base") : "sharp",
         hour: Number.isInteger(hour) && hour >= 0 && hour < 24 ? hour : null,
         layers,
