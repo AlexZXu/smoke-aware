@@ -2,6 +2,7 @@
 
 import React from "react"
 import Icon from "./icons"
+import MonitorCharts from "./MonitorCharts"
 import { Dot } from "./MonitorList"
 import Chart from "../charts/Chart"
 import { DAY, HOUR, cut, inWindow, timesFrom, windowAround } from "../charts/data"
@@ -29,7 +30,9 @@ function Small({ title, name, first, step, values, normal, selected, onOpen, onP
     )
 }
 
-export default function MonitorPanel({ monitor, info, date, hour, live, latest, history, charts, onView, onClose }) {
+export default function MonitorPanel({ id, monitor, info, date, hour, live, latest, history, historyLoading, charts, fetcher, onView, onClose }) {
+    const [hovered, setHovered] = React.useState(null)  // what the charts have under the pointer
+    const reading = hovered && charts ? hovered.value : monitor?.reading
     // The year stays put while the day moves inside it
     const [year, setYear] = React.useState(null)
     const first = latest && (year && inWindow(date, year, YEAR) ? year : windowAround(date, YEAR, latest))
@@ -62,23 +65,28 @@ export default function MonitorPanel({ monitor, info, date, hour, live, latest, 
 
     return (
         <section aria-label="Monitor" className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-start justify-between gap-2 pl-4 pr-1.5 pt-1.5">
-                <h2 className="min-w-0 py-2 text-[15px] font-semibold leading-5">{state ? `${name}, ${state}` : name}</h2>
+            <div className="flex items-start pl-4 pr-1.5 pt-1.5">
+                {charts && <button type="button" className="icon-button -ml-2.5" aria-label="Back to details" onClick={() => onView({ charts: null })}><Icon name="left" className="size-4" /></button>}
+                <h2 className="mr-auto min-w-0 py-2 text-[15px] font-semibold leading-5">{state ? `${name}, ${state}` : name}</h2>
                 <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" className="size-4" /></button>
             </div>
-            <div className="min-h-0 overflow-auto px-4 pb-2">
-                {!monitor && <p className="py-3">No readings on this day.</p>}
-                {monitor && (
+            <div className={charts ? "px-4" : "min-h-0 overflow-auto px-4 pb-2"}>
+                {!monitor && !hovered && <p className="py-3">No readings on this day.</p>}
+                {(monitor || hovered) && (
                     <>
                         <div className="flex items-baseline gap-1.5">
-                            <span className="text-4xl font-semibold">{monitor.reading ?? "–"}</span>
+                            <span className="text-4xl font-semibold">{reading ?? "–"}</span>
                             <span className="text-[13px] text-dim">µg/m³</span>
                         </div>
                         <p className="flex items-center gap-2 pb-3.5 pt-1">
-                            {monitor.reading != null && <><Dot color={colorOf("pm25", monitor.reading)} />{stepOf("pm25", monitor.reading)[2]}</>}
-                            <span className="ml-auto text-xs text-dim">{hour != null ? "Hourly reading" : live ? "Latest hour" : "Daily average"}</span>
+                            {reading != null && <><Dot color={colorOf("pm25", reading)} />{stepOf("pm25", reading)[2]}</>}
+                            <span className="ml-auto text-xs text-dim">{hovered && charts ? hovered.label : hour != null ? "Hourly reading" : live ? "Latest hour" : "Daily average"}</span>
                         </p>
-                        {!charts && monitor.hourly && (
+                    </>
+                )}
+                {monitor && !charts && (
+                    <>
+                        {monitor.hourly && (
                             <Small title="By hour" first={date} step={HOUR} values={monitor.hourly} normal={normals} selected={hour == null ? undefined : [start + hour * HOUR, HOUR]}
                                 name={(i) => `${i % 12 || 12} ${i < 12 ? "am" : "pm"}`} onOpen={() => onView({ charts: "day" })} onPick={(i) => onView({ hour: i })} />
                         )}
@@ -88,7 +96,7 @@ export default function MonitorPanel({ monitor, info, date, hour, live, latest, 
                     <Small title="Past year" first={first} step={DAY} values={days.pm25} normal={days.normal} selected={[start, DAY]}
                         name={(i) => shortDate(addDays(first, i))} onOpen={() => onView({ charts: "year" })} onPick={(i) => onView({ date: addDays(first, i) == latest ? null : addDays(first, i) })} />
                 )}
-                {monitor && (
+                {monitor && !charts && (
                     <>
                         {groups.map((rows) => (
                             <dl key={rows[0][0]} className="border-t border-white/[0.12] py-2 text-[13px]">
@@ -103,6 +111,7 @@ export default function MonitorPanel({ monitor, info, date, hour, live, latest, 
                     </>
                 )}
             </div>
+            {charts && <MonitorCharts key={id} id={id} range={charts} date={date} hour={hour} latest={latest} history={history} historyLoading={historyLoading} fetcher={fetcher} onView={onView} onHover={setHovered} />}
         </section>
     )
 }

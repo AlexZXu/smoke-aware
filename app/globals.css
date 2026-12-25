@@ -172,18 +172,6 @@ body {
   font: inherit;
   font-size: 11px;
 }
-.map-page {
-  --charts: min(340px, 44vh);
-  --credits: 72px;  /* room for the map credits under the monitor panel */
-}
-@media (max-width: 1279px) {
-  .map-page {
-    --credits: 100px;
-  }
-}
-.with-charts .maplibregl-map .maplibregl-ctrl-bottom-right {
-  bottom: calc(var(--charts) + 16px);
-}
 .map-page .uplot, .map-page .u-wrap {
   font-family: inherit;
 }

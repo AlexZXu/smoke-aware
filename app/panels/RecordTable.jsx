@@ -25,21 +25,28 @@ export default function RecordTable({ first, columns, hourly, date, hour, onPick
         return hourly ? kept : kept.reverse()
     }, [columns, hourly])
     const { box, onScroll, from, to } = useRows(rows.length)
-    const template = { gridTemplateColumns: `minmax(9.5rem,1.4fr) repeat(${used.length}, minmax(5.25rem,1fr))` }
+    const template = { gridTemplateColumns: `minmax(${hourly ? 10.5 : 7.5}rem,1.4fr) repeat(${used.length}, minmax(5.25rem,1fr))` }
     const name = (i) => hourly ? `${shortDate(addDays(first, Math.floor(i / 24)))}, ${i % 12 || 12} ${i % 24 < 12 ? "am" : "pm"}` : shortDate(addDays(first, i))
     const current = (i) => hourly ? hour == i % 24 && addDays(first, Math.floor(i / 24)) == date : addDays(first, i) == date
 
+    // Open at the day on the map
+    React.useEffect(() => {
+        const at = rows.findIndex((i) => addDays(first, hourly ? Math.floor(i / 24) : i) == date && (!hourly || hour == null || hour == i % 24))
+        if (at > 3) box.current.scrollTop = (at - 3) * ROW
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [rows])
+
     return (
-        <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto text-[13px]">
-            <div role="table" aria-label="Readings" aria-rowcount={rows.length + 1} style={{ minWidth: `${9.5 + used.length * 5.25}rem` }}>
+        <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto rounded-b-xl text-[13px]">
+            <div role="table" aria-label="Readings" aria-rowcount={rows.length + 1} style={{ minWidth: `${(hourly ? 10.5 : 7.5) + used.length * 5.25}rem` }}>
                 <div role="row" style={template} className="sticky top-0 z-10 grid items-end border-b border-white/20 bg-ground text-xs text-dim">
-                    <div role="columnheader" className="px-4 py-2">{hourly ? "Hour" : "Day"}</div>
+                    <div role="columnheader" className="sticky left-0 bg-ground px-4 py-2">{hourly ? "Hour" : "Day"}</div>
                     {used.map(([key, title, unit]) => <div key={key} role="columnheader" className="px-3 py-2 text-right leading-snug">{title}{unit && <span className="block text-[11px]">{unit}</span>}</div>)}
                 </div>
                 <div style={{ height: rows.length * ROW, position: "relative" }}>
                     {rows.slice(from, to).map((i, at) => (
                         <div key={i} role="row" aria-rowindex={from + at + 2} aria-current={current(i)} style={{ ...template, top: (from + at) * ROW, height: ROW }} className="absolute inset-x-0 grid cursor-pointer items-center border-b border-white/[0.07] tabular-nums hover:bg-white/10 aria-[current=true]:bg-white/[0.16]" onClick={() => onPick(i)}>
-                            <div role="cell" className="px-4"><button type="button" onClick={(e) => { e.stopPropagation(); onPick(i) }}>{name(i)}</button></div>
+                            <div role="cell" className="sticky left-0 flex h-full items-center bg-[#23292d] px-4"><button type="button" onClick={(e) => { e.stopPropagation(); onPick(i) }}>{name(i)}</button></div>
                             {used.map(([key, , , decimals]) => <div key={key} role="cell" className="px-3 text-right">{cell(key, columns[key][i], decimals)}</div>)}
                         </div>
                     ))}

@@ -117,7 +117,7 @@ export default function DateBar({ timeline, date, hour, loading, onDate, onHour 
                     <button type="button" className="icon-button" aria-label={playing ? "Pause" : hourly ? "Play the day" : "Play day by day"} onClick={() => setPlaying(!playing)}><Icon name={playing ? "pause" : "play"} className="size-4" /></button>
                     <button type="button" className="icon-button" aria-label="Previous day" disabled={date <= FIRST_DAY} onClick={() => onDate(addDays(date, -1))}><Icon name="left" className="size-4" /></button>
                     <button type="button" className="flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm font-medium hover:bg-white/10" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-                        <span><span className="max-[430px]:hidden">{dayName(date, { weekday: "short" })}, </span>{dayName(date, { month: "short", day: "numeric", year: "numeric" })}</span>
+                        <span><span className="max-[430px]:hidden min-[1024px]:max-[1150px]:hidden">{dayName(date, { weekday: "short" })}, </span>{dayName(date, { month: "short", day: "numeric", year: "numeric" })}</span>
                         <Icon name="down" className="size-3.5 text-dim" />
                     </button>
                     <button type="button" className="icon-button" aria-label="Next day" disabled={date >= timeline.latest} onClick={() => onDate(addDays(date, 1))}><Icon name="right" className="size-4" /></button>

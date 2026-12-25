@@ -8,6 +8,7 @@ import { DAY, HOUR } from "./data"
 const GRID = "rgb(255 255 255 / 0.1)"
 const INK = "#c3cacd"
 const AXIS = { left: 38, bottom: 20 }
+const WIDEST = 28  // px, so a single day does not turn into slabs
 
 const label = (time, options) => new Date(time * 1000).toLocaleString("en-US", { timeZone: "UTC", ...options })
 
@@ -33,7 +34,7 @@ function ticks(from, to, width) {
 
 // One chart on a regular time grid. Each value covers the time from its own start to the next one's.
 // bars: { values, colors }, lines: [{ values, color, width, dash, stepped }], flags: colours drawn as a strip along the bottom
-function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, sync, bare, name, onHover, onPick }) {
+function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, sync, name, onHover, onPick }) {
     const box = React.useRef(null)
     const plot = React.useRef(null)
     const latest = React.useRef({})
@@ -60,11 +61,13 @@ function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, 
             if (bars) {
                 const slot = bbox.width / times.length
                 const gap = slot > 5 * devicePixelRatio ? Math.min(2 * devicePixelRatio, slot * 0.25) : slot > 2 * devicePixelRatio ? 1 : 0
+                const wide = Math.max(Math.min(slot - gap, WIDEST * devicePixelRatio), 1)
+                const shift = gap > 1 ? (slot - wide) / 2 : 0
                 const order = bars.values.map((_, i) => i).filter((i) => bars.values[i] != null).sort((a, b) => bars.values[a] - bars.values[b])
                 for (const i of order) {
                     const top = u.valToPos(Math.max(bars.values[i], 0), "y", true)
                     ctx.fillStyle = bars.colors[i]
-                    ctx.fillRect(x(times[i]), top, Math.max(slot - gap, 1), bbox.top + bbox.height - top)
+                    ctx.fillRect(x(times[i]) + shift, top, wide, bbox.top + bbox.height - top)
                 }
             }
             if (flags) {
@@ -80,20 +83,20 @@ function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, 
 
         const { width, height } = element.getBoundingClientRect()
         const u = new uPlot({
-            width, height, legend: { show: false }, padding: [6, 4, bare ? 4 : 0, 0],
+            width, height, legend: { show: false }, padding: [6, 4, 0, 0],
             scales: { x: { time: false, range: [from, to] }, y: { range: [low, high] } },
             cursor: {
                 y: false, drag: { x: false, y: false }, ...(sync ? { sync: { key: sync, setSeries: false } } : {}),
                 dataIdx: (self, series, closest, value) => indexAt(value),
-                points: { show: !bars, size: 7, fill: "#fff" },
+                points: { ...(bars ? { show: false } : {}), size: 7, fill: "#fff" },
             },
             axes: [
                 {
-                    show: !bare, stroke: INK, font, size: AXIS.bottom, gap: 5, grid: { show: false }, ticks: { show: false },
+                    stroke: INK, font, size: AXIS.bottom, gap: 5, grid: { show: false }, ticks: { show: false },
                     splits: (self) => ticks(from, to, self.width - AXIS.left).map(([time]) => time),
                     values: (self) => ticks(from, to, self.width - AXIS.left).map(([, text]) => text),
                 },
-                { stroke: INK, font, size: AXIS.left, gap: 6, space: bare || height < 130 ? 28 : 42, grid: { stroke: GRID, width: 1 }, ticks: { show: false }, values: (self, splits) => splits.map((value) => value.toLocaleString("en-US").replace("-", "−")) },
+                { stroke: INK, font, size: AXIS.left, gap: 6, space: (self, axis, least, most, length) => Math.min(60, Math.max(26, length / 5)), grid: { stroke: GRID, width: 1 }, ticks: { show: false }, values: (self, splits) => splits.map((value) => value.toLocaleString("en-US").replace("-", "−")) },
             ],
             series: [
                 {},
@@ -113,7 +116,7 @@ function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, 
         const observer = new ResizeObserver(([entry]) => u.setSize({ width: entry.contentRect.width, height: entry.contentRect.height }))
         observer.observe(element)
         return () => { observer.disconnect(); u.destroy(); latest.current.onHover?.(null) }
-    }, [times, step, bars, lines, flags, low, high, sync, bare])
+    }, [times, step, bars, lines, flags, low, high, sync])
 
     const [start, length] = selected ?? []
     React.useEffect(() => { plot.current?.redraw(false, false) }, [start, length])
