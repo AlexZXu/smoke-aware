@@ -35,6 +35,9 @@ export const METRICS = {
     },
 }
 
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+export const compass = (degrees) => POINTS[Math.round(degrees / 45) % 8]
+
 export const SMOKE = ["None", "Light", "Medium", "Heavy"]
 export const NO_VALUE = "#aab4b8"
 

@@ -1,14 +1,43 @@
 "use client"
 
+import React from "react"
 import Icon from "./icons"
 import { Dot } from "./MonitorList"
-import { SMOKE, colorOf, stepOf } from "../map/scales"
+import Chart from "../charts/Chart"
+import { DAY, HOUR, cut, inWindow, timesFrom, windowAround } from "../charts/data"
+import { NORMAL, barsOf, topOf } from "../charts/look"
+import { SMOKE, colorOf, compass, stepOf } from "../map/scales"
+import { addDays, shortDate, toTime } from "../lib/dates"
 
-const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-const compass = (degrees) => POINTS[Math.round(degrees / 45) % 8]
+const YEAR = 365
 const text = (value, unit = "", decimals = 0) => value == null ? null : `${value.toLocaleString("en-US", { maximumFractionDigits: decimals }).replace("-", "−")}${unit && ` ${unit}`}`
 
-export default function MonitorPanel({ monitor, info, hour, live, onClose }) {
+// A small PM2.5 chart. Its heading opens the large one.
+function Small({ title, name, first, step, values, normal, selected, onOpen, onPick }) {
+    const [at, setAt] = React.useState(null)
+    const times = React.useMemo(() => timesFrom(first, values.length, step), [first, values, step])
+    const bars = React.useMemo(() => barsOf(values), [values])
+    const lines = React.useMemo(() => [{ values: normal, color: NORMAL, dash: [4, 3], width: 1.25 }], [normal])
+    return (
+        <div className="border-t border-white/[0.12] pb-2 pt-1.5">
+            <div className="flex items-center text-[13px]">
+                <button type="button" className="-ml-1.5 flex h-7 items-center gap-1.5 rounded-sm px-1.5 font-medium hover:bg-white/10" onClick={onOpen}>{title}<Icon name="expand" className="size-3 text-dim" /></button>
+                {at != null && <span className="ml-auto text-xs text-dim">{name(at)}<span className="ml-2 font-semibold tabular-nums text-white">{values[at] ?? "–"}</span></span>}
+            </div>
+            <div className="h-[88px]"><Chart times={times} step={step} bars={bars} lines={lines} high={topOf(values, normal)} selected={selected} name={title} onHover={setAt} onPick={onPick} /></div>
+        </div>
+    )
+}
+
+export default function MonitorPanel({ monitor, info, date, hour, live, latest, history, charts, onView, onClose }) {
+    // The year stays put while the day moves inside it
+    const [year, setYear] = React.useState(null)
+    const first = latest && (year && inWindow(date, year, YEAR) ? year : windowAround(date, YEAR, latest))
+    if (first && first != year) setYear(first)
+    const days = React.useMemo(() => history && first ? cut(history, first, YEAR) : null, [history, first])
+    const normals = React.useMemo(() => Array(24).fill(monitor?.normal ?? null), [monitor?.normal])
+    const start = date && toTime(date) / 1000
+
     const name = monitor?.name ?? info?.name ?? "Monitor"
     const state = monitor?.state ?? info?.state
     // The large reading above carries the unit for the rest of the first group
@@ -49,6 +78,18 @@ export default function MonitorPanel({ monitor, info, hour, live, onClose }) {
                             {monitor.reading != null && <><Dot color={colorOf("pm25", monitor.reading)} />{stepOf("pm25", monitor.reading)[2]}</>}
                             <span className="ml-auto text-xs text-dim">{hour != null ? "Hourly reading" : live ? "Latest hour" : "Daily average"}</span>
                         </p>
+                        {!charts && monitor.hourly && (
+                            <Small title="By hour" first={date} step={HOUR} values={monitor.hourly} normal={normals} selected={hour == null ? undefined : [start + hour * HOUR, HOUR]}
+                                name={(i) => `${i % 12 || 12} ${i < 12 ? "am" : "pm"}`} onOpen={() => onView({ charts: "day" })} onPick={(i) => onView({ hour: i })} />
+                        )}
+                    </>
+                )}
+                {!charts && days && (
+                    <Small title="Past year" first={first} step={DAY} values={days.pm25} normal={days.normal} selected={[start, DAY]}
+                        name={(i) => shortDate(addDays(first, i))} onOpen={() => onView({ charts: "year" })} onPick={(i) => onView({ date: addDays(first, i) == latest ? null : addDays(first, i) })} />
+                )}
+                {monitor && (
+                    <>
                         {groups.map((rows) => (
                             <dl key={rows[0][0]} className="border-t border-white/[0.12] py-2 text-[13px]">
                                 {rows.map(([label, value]) => (

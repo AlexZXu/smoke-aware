@@ -5,6 +5,7 @@ import dynamic from "next/dynamic"
 import useSWR from "swr"
 import { Public_Sans } from "next/font/google"
 import DateBar from "./panels/DateBar"
+import ChartsDock from "./panels/ChartsDock"
 import LayersPanel from "./panels/LayersPanel"
 import MonitorPanel from "./panels/MonitorPanel"
 import { Ranking } from "./panels/MonitorList"
@@ -101,6 +102,8 @@ export default function App() {
     const { data: photo } = useSWR(view.base == "photo" && date ? ["photo", date] : null, findPhoto, { keepPreviousData: true, revalidateOnFocus: false })
     const { data: known } = useSWR(view.monitor ? "/api/monitors" : null, fetcher, { revalidateOnFocus: false })
 
+    const { data: history, isLoading: historyLoading } = useSWR(view.monitor ? `/api/history/${view.monitor}` : null, fetcher, { revalidateOnFocus: false })
+
     const monitors = React.useMemo(() => measure(day?.monitors ?? NONE, view.metric, view.hour, live && day?.date == latest), [day, view.metric, view.hour, live, latest])
     const selected = monitors.find((monitor) => monitor.id == view.monitor)
     const info = known?.find((monitor) => monitor.id == view.monitor)
@@ -115,12 +118,14 @@ export default function App() {
     const layers = React.useMemo(() => layerKey.split(","), [layerKey])
 
     const open = view.monitor != null
-    const padding = wide ? { top: 0, left: 280, right: 300, bottom: 40 } : { top: 64, left: 0, right: 0, bottom: open ? 380 : 90 }
+    const charts = open && latest ? view.charts : null
+    const padding = wide ? { top: 0, left: 280, right: 300, bottom: charts ? 370 : 40 } : { top: 64, left: 0, right: 0, bottom: open ? 380 : 90 }
     const failed = error ?? timelineError
     const onClose = React.useCallback(() => setView({ table: null }), [setView])
 
     const layersPanel = <LayersPanel monitors={monitors} metric={view.metric} base={view.base} layers={layers} smoke={day?.smoke} photo={photo ?? {}} onView={setView} />
-    const monitorPanel = <MonitorPanel monitor={selected} info={info} hour={view.hour} live={live} onClose={() => setView({ monitor: null })} />
+    const monitorPanel = <MonitorPanel monitor={selected} info={info} date={date} hour={view.hour} live={live} latest={latest} history={history} charts={charts} onView={setView} onClose={() => setView({ monitor: null, charts: null })} />
+    const chartsDock = charts && <ChartsDock key={view.monitor} id={view.monitor} name={selected?.name ?? info?.name} range={charts} date={date} hour={view.hour} latest={latest} history={history} historyLoading={historyLoading} wide={wide} fetcher={fetcher} onView={setView} onClose={() => setView({ charts: null })} />
     const listPanel = (
         <>
             <h2 className="px-4 pb-2 pt-3.5 text-[15px] font-semibold leading-5">Highest {view.metric == "pm25" ? "PM2.5" : METRICS[view.metric].label.toLowerCase()}</h2>
@@ -133,7 +138,7 @@ export default function App() {
     const dateBar = <DateBar timeline={timeline} date={date} hour={view.hour} loading={isLoading} onDate={onDate} onHour={onHour} />
 
     return (
-        <main className={`map-page fixed inset-0 overflow-hidden bg-space text-white antialiased ${publicSans.className}`}>
+        <main className={`map-page ${charts ? "with-charts" : ""} fixed inset-0 overflow-hidden bg-space text-white antialiased ${publicSans.className}`}>
             <Globe monitors={monitors} smoke={day?.smoke} metric={view.metric} base={view.base} photoDate={photo?.date} layers={layers} selected={selected ?? info} padding={padding} onSelect={onSelect} onHover={setHover} />
             <Tooltip hover={hover} monitors={monitors} smoke={day?.smoke} metric={view.metric} />
 
@@ -144,8 +149,9 @@ export default function App() {
                         <div className="mx-3 mb-1 rounded-md bg-white/[0.09]"><Search onPick={(monitor) => onSelect(monitor.id)} /></div>
                         <div className="min-h-0 overflow-auto">{layersPanel}</div>
                     </div>
-                    <div className="panel absolute right-4 top-4 flex w-[284px] flex-col" style={{ maxHeight: "min(640px, calc(100% - 64px))", height: open ? "auto" : "min(527px, calc(100% - 64px))" }}>{open ? monitorPanel : listPanel}</div>
-                    <div className="absolute bottom-4 left-[calc(50%-10px)] w-[340px] -translate-x-1/2">{dateBar}</div>
+                    <div className="panel absolute right-4 top-4 flex w-[284px] flex-col" style={{ maxHeight: charts ? "calc(100% - var(--charts) - var(--credits))" : "calc(100% - 64px)", height: open ? "auto" : "min(527px, calc(100% - 64px))" }}>{open ? monitorPanel : listPanel}</div>
+                    <div className="absolute left-[calc(50%-10px)] z-10 w-[340px] -translate-x-1/2" style={{ bottom: charts ? "calc(var(--charts) + 28px)" : 16 }}>{dateBar}</div>
+                    {chartsDock && <div className="panel absolute bottom-4 left-[288px] right-4 flex h-[--charts] flex-col">{chartsDock}</div>}
                 </>
             ) : (
                 <>
@@ -160,7 +166,8 @@ export default function App() {
                                 {sheet == "layers" ? <div className="overflow-auto">{layersPanel}</div> : listPanel}
                             </div>
                         )}
-                        {open && !sheet && <div className="panel flex max-h-[45%] min-h-0 flex-col">{monitorPanel}</div>}
+                        {chartsDock && !sheet && <div className="panel panel-solid flex min-h-0 flex-1 flex-col">{chartsDock}</div>}
+                        {open && !charts && !sheet && <div className="panel flex max-h-[45%] min-h-0 flex-col">{monitorPanel}</div>}
                         {dateBar}
                     </div>
                 </>

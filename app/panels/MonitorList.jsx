@@ -4,7 +4,7 @@ import React from "react"
 import { METRICS, SMOKE, colorOf, format } from "../map/scales"
 
 const number = (name, decimals = 0) => (monitor) => monitor[name] == null ? "–" : monitor[name].toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).replace("-", "−")
-const ROW = 34  // px, the height every row is drawn at
+export const ROW = 34  // px, the height every row is drawn at
 
 // Every column of the full table. `sort` is the number or text rows are ordered by.
 const COLUMNS = [
@@ -36,7 +36,7 @@ export function Dot({ color }) {
 }
 
 // Only the rows in view are in the page, because a day has about 1,400
-function useRows(count) {
+export function useRows(count) {
     const box = React.useRef(null)
     const [scroll, setScroll] = React.useState({ top: 0, height: 600 })
     React.useEffect(() => {

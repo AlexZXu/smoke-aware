@@ -7,6 +7,8 @@ const PATHS = {
     close: <path d="M6 6l12 12M18 6L6 18" />,
     search: <path d="M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20 20" />,
     layers: <path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5" />,
+    table: <path d="M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9" />,
+    expand: <path d="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6" />,
     list: <path d="M4 6h16M4 12h16M4 18h10" />,
 }
 

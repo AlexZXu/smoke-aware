@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises'
 import path from 'path'
 import { parse } from 'csv-parse/sync'
+import { addDays, daysBetween } from './dates'
 
 const DATA_URL = process.env.DATA_URL ?? "https://raw.githubusercontent.com/AlexZXu/smoke-aware-data/data"
 // AirFire has only a few WRCC monitors before 2014, fewer than the summaries saved in sample_data
@@ -131,6 +132,51 @@ export async function loadMonitors(key) {
         return { ...monitor, ...around }
     })
     return { date: key, updated: day?.updated, sources: day?.sources, monitors }
+}
+
+// One monitor's days since 2018 as { first, columns }, where every column holds one value per calendar day.
+// null for a monitor without a history.
+export async function loadHistory(id) {
+    // The current year has its own file, so the daily job rewrites only small ones
+    const files = (await Promise.all([loadFile(`history/${id}.json`), loadFile(`history-now/${id}.json`)])).filter(Boolean)
+    if (!files.length) return null
+
+    const { first } = files[0]
+    const length = daysBetween(first, files.at(-1).first) + files.at(-1).day.at(-1) + 1
+    const columns = {}
+    for (const { first: start, day, ...values } of files) {
+        const shift = daysBetween(first, start)
+        for (const name in values) {
+            columns[name] ??= Array(length).fill(null)
+            day.forEach((offset, i) => { columns[name][shift + offset] = values[name][i] })
+        }
+    }
+    return { id, first, columns }
+}
+
+// One monitor's hourly PM2.5 over some days in a row, 24 values a day. `utc_offset` is its standard time in hours.
+export async function loadHours(id, first, count) {
+    const days = await Promise.all(Array.from({ length: count }, async (_, i) => {
+        const key = addDays(first, i)
+        const { monitors } = key <= LAST_WRCC_DAY ? await loadMonitors(key) : await loadFile(`days/${key.slice(0, 4)}/${key}.json`) ?? {}
+        return monitors?.find((monitor) => monitor.id == id)
+    }))
+    const monitor = days.find(Boolean)
+    return {
+        id, first, latitude: monitor?.latitude, longitude: monitor?.longitude,
+        utc_offset: monitor?.timezone ? standardOffset(monitor.timezone, first.slice(0, 4)) : null,
+        pm25: days.flatMap((day) => day?.hourly ?? Array(24).fill(null)),
+    }
+}
+
+// The readings use standard time all year, which is the smaller of the winter and summer offsets
+function standardOffset(timezone, year) {
+    const offsets = [`${year}-01-01T12:00:00Z`, `${year}-07-01T12:00:00Z`].map((text) => {
+        const time = new Date(text)
+        const local = new Date(`${time.toLocaleString("sv-SE", { timeZone: timezone }).replace(" ", "T")}Z`)
+        return (local - time) / 3600000
+    })
+    return Math.min(...offsets)
 }
 
 const known = (value) => value === "" ? null : value

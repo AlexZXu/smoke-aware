@@ -9,6 +9,7 @@ const nextConfig = {
             '/api/day-summaries': ['./app/lib/sample_data/**'],
             '/api/hourly/[[]stationId[]]': ['./app/lib/sample_data/**'],
             '/api/day/[[]date[]]': ['./app/lib/sample_data/**'],
+            '/api/hours/[[]id[]]': ['./app/lib/sample_data/**'],
         },
     },
     async redirects() {

@@ -172,6 +172,24 @@ body {
   font: inherit;
   font-size: 11px;
 }
+.map-page {
+  --charts: min(340px, 44vh);
+  --credits: 72px;  /* room for the map credits under the monitor panel */
+}
+@media (max-width: 1279px) {
+  .map-page {
+    --credits: 100px;
+  }
+}
+.with-charts .maplibregl-map .maplibregl-ctrl-bottom-right {
+  bottom: calc(var(--charts) + 16px);
+}
+.map-page .uplot, .map-page .u-wrap {
+  font-family: inherit;
+}
+.map-page .uplot .u-cursor-x {
+  border-right: 1px solid rgb(255 255 255 / 0.55);
+}
 @media (max-width: 1023px) {
   .maplibregl-map .maplibregl-ctrl-bottom-right {
     top: 64px;

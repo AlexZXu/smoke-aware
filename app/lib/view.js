@@ -7,6 +7,7 @@ import { isDate } from "./dates"
 
 export const LAYERS = { smoke: "Smoke", fires: "Fires", incidents: "Named fires", wind: "Wind direction" }
 const HIDDEN = ["wind"]  // off until asked for
+export const RANGES = { day: "Day", week: "Week", year: "Year", all: "All", years: "By year" }
 const BASES = ["sharp", "photo", "plain"]
 
 // Everything that decides what is on screen lives in the address, so any view can be linked to
@@ -22,6 +23,7 @@ export function useView() {
         hour: Number.isInteger(hour) && hour >= 0 && hour < 24 ? hour : null,
         layers,
         table: params.has("table"),
+        charts: params.get("charts") in RANGES ? params.get("charts") : null,  // the range the charts cover, null when closed
     }
 
     const setView = React.useCallback((changes) => {
