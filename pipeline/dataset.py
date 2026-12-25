@@ -169,11 +169,12 @@ def daily_fires(cache, years):
         print("fires", year, flush=True)
 
 
-def fire_columns(cache, years, days, lat, lon, weather_values):
+def fire_columns(fires, days, lat, lon, weather_values):
+    """fires gives (day, longitudes, latitudes) of the detections, one day at a time."""
     features = np.full((len(FIRE_COLUMNS), len(days)), np.nan, dtype=np.float32)
     order = np.argsort(days, kind="stable")
     sorted_days = days[order]
-    for day, fire_lon, fire_lat in daily_fires(cache, years):
+    for day, fire_lon, fire_lat in fires:
         start, stop = sorted_days.searchsorted([day, day + 1])
         if start == stop:
             continue
@@ -198,7 +199,7 @@ def build(cache, years, through, after=None, source=None):
     lat = table["latitude"].to_numpy().astype(np.float32)
     lon = table["longitude"].to_numpy().astype(np.float32)
     weather_values = weather.daily_columns(cache, years, days, lat, lon, source)
-    fires = fire_columns(cache, years, days, lat, lon, weather_values)
+    fires = fire_columns(daily_fires(cache, years), days, lat, lon, weather_values)
     wind_tomorrow = weather_values["wind_u_tomorrow"], weather_values["wind_v_tomorrow"]
     recent = nearby.nearby_columns(cache, years, table, MAX_PM25, *wind_tomorrow)
     columns = {name: table[name] for name in table.column_names}

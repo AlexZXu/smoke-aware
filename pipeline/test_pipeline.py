@@ -532,7 +532,7 @@ class DatasetTest(unittest.TestCase):
             neighbours(np.array([0, 0]), np.array([10, 10]))
 
 
-@unittest.skipUnless(find_spec("xgboost"), "xgboost is not installed")
+@unittest.skipUnless(find_spec("pyarrow") and find_spec("numpy"), "the site files require pyarrow and numpy")
 class SiteExportTest(unittest.TestCase):
     def setUp(self):
         import pyarrow as pa
@@ -594,6 +594,91 @@ class SiteExportTest(unittest.TestCase):
             ["a", "New", "CA", "US", 1.0, 2.0, "2025-12-31", "2026-01-04"],
             ["b", "B", "CA", "US", 1.0, 2.0, "2025-12-31", "2025-12-31"],
         ])
+
+
+@unittest.skipUnless(find_spec("pyarrow") and find_spec("numpy"), "the daily files require pyarrow and numpy")
+class DailyTest(unittest.TestCase):
+    def setUp(self):
+        from pipeline.export_site import COLUMNS
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = folder.name
+        # A year of clean air at "a_1" up to Dec 10. Its last day came from an early, unfinished run.
+        old = {"first": "2025-12-11", "day": list(range(365)), **{name: [None] * 365 for name in COLUMNS}}
+        old |= {"pm25": [5.0] * 364 + [99.0], "smoke": [0] * 365}
+        self.write("history-now/a_1.json", old)
+        os.makedirs(os.path.join(self.out, "history"))
+        self.write("monitors.json", {"columns": [], "monitors": [["a_1", "Old", "CA", "US", 1.0, 1.0, "2025-12-11", "2026-12-10"]]})
+        counts = {name: [0] * 365 for name in ("monitors", "unhealthy", "smoke_days")}
+        self.write("timeline.json", {"first": "2025-12-11", **counts})
+        for day in range(7, 13):
+            readings = [self.monitor("a_1", 40.0)] + ([self.monitor("b_1", 6.0)] if day == 12 else [])
+            write_json(day_path(self.out, date(2026, 12, day)), {"date": f"2026-12-{day:02}", "monitors": readings})
+
+    def write(self, name, value):
+        write_json(os.path.join(self.out, name), value)
+
+    def read(self, *path):
+        with open(os.path.join(self.out, *path)) as file:
+            return json.load(file)
+
+    def monitor(self, id, mean):
+        return {"id": id, "name": "New", "state": "CA", "country": "US", "latitude": 1.0, "longitude": 1.0,
+                "timezone": "America/Los_Angeles", "mean": mean, "max": mean, "hours": 24}
+
+    def run_daily(self, *args):
+        import numpy as np
+
+        from pipeline import daily
+        from pipeline.weather import COLUMNS
+
+        square = [[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]]
+
+        def load_day(day):
+            # Smoke overhead on the 11th only, and a fire 0.1 degrees away every day
+            noon = datetime(day.year, day.month, day.day, 18, tzinfo=timezone.utc)
+            plumes = [{"date": day, "start": noon, "end": noon, "density": "medium", "rings": [square]}] * (day.day == 11)
+            fire = {"longitude": 1.1, "latitude": 1.0, "satellite": "NOAA 20"}
+            return {"date": day, "smoke": len(plumes), "fire": 1}, plumes, [fire]
+
+        def sample(first, last, lat, lon):
+            days = np.arange(first.toordinal(), last.toordinal() + 1)
+            return days, {name: np.full((len(days), len(lat)), 3.0) for name in COLUMNS}
+
+        with mock.patch("sys.argv", ["daily", "--out", self.out, *args]), mock.patch("builtins.print"), mock.patch.object(
+            daily, "load_day", load_day
+        ), mock.patch.object(daily.recent, "sample", sample):
+            daily.main()
+
+    def test_recent_days_are_replaced_and_new_ones_added(self):
+        self.run_daily("--through", "2026-12-12")
+        history = self.read("history-now", "a_1.json")
+        self.assertEqual((history["first"], history["day"]), ("2025-12-11", list(range(367))))
+        self.assertEqual(history["pm25"][-5:], [5.0, 40.0, 40.0, 40.0, 40.0])
+        self.assertEqual(history["smoke"][-3:], [0, 2, 0])
+        self.assertEqual(history["smoke_day"][-3:], [0, 1, 0])
+        self.assertEqual((history["normal"][-1], history["fires_100km"][-1], history["temp"][-1]), (5.0, 1, 3.0))
+        self.assertEqual(self.read("history-now", "b_1.json")["day"], [0])
+        self.assertEqual(set(self.read("conditions", "2026", "2026-12-12.json")["monitors"]), {"a_1", "b_1"})
+        self.assertEqual([row[0:2] + row[6:] for row in self.read("monitors.json")["monitors"]], [
+            ["a_1", "New", "2025-12-11", "2026-12-12"], ["b_1", "New", "2026-12-12", "2026-12-12"],
+        ])
+        timeline = self.read("timeline.json")
+        self.assertEqual(timeline["monitors"][-5:], [0, 1, 1, 1, 2])
+        self.assertEqual((timeline["unhealthy"][-1], timeline["smoke_days"][-2:]), (1, [1, 0]))
+        self.assertEqual(len(timeline["monitors"]), 367)
+
+    def test_runs_once_a_day_after_noaa_is_done(self):
+        from pipeline import daily
+
+        for hour, updated, runs in ((11, "2026-12-12T13:00Z", False), (13, "2026-12-12T13:00Z", True), (18, "2026-12-13T13:00Z", False)):
+            self.write("timeline.json", {**self.read("timeline.json"), "updated": updated})
+            clock = mock.Mock(wraps=datetime)
+            clock.now.return_value = datetime(2026, 12, 13, hour, tzinfo=timezone.utc)
+            with mock.patch.object(daily, "datetime", clock):
+                self.run_daily()
+            self.assertEqual(self.read("timeline.json")["updated"] == f"2026-12-13T{hour}:00Z", runs)
 
 
 if __name__ == "__main__":
