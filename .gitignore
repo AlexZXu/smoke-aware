@@ -35,19 +35,22 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# copied from node_modules before dev and build
+/public/maplibre-gl-worker.mjs
+
 # pipeline
 /backup/
 /pipeline/cache/
 __pycache__/
 .venv/
 /data/
+/app/lib/sample_data/
 
 # progress notes, screenshots and code snapshots per phase
 /progress/
-
-/app/lib/sample_data_txt
-
 PLAN.md
 STATUS.md
+TRAINING_DATASET.md
+
 /app/lib/sample_data_txt
 /app/lib/sample_data_json

@@ -8,7 +8,6 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-import xgboost as xgb
 from pyarrow import csv
 
 from pipeline import nearby, weather
@@ -52,6 +51,8 @@ def features(table):
 
 
 def predict(table, models):
+    import xgboost as xgb  # the update job imports this file without it
+
     matrix = xgb.DMatrix(features(table), feature_names=FEATURES)
     pm = xgb.Booster(model_file=models / "pm25.ubj")
     smoke = xgb.Booster(model_file=models / "smoke.ubj")
