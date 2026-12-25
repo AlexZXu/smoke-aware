@@ -22,6 +22,19 @@ The first three take a few minutes each and only need rerunning for new days. `p
 | `labels` | `pm25/`, `hms_smoke/`, `hms_days/` | `labels/` |
 | `dataset` | `pm25/`, `labels/`, `hms_fire/`, NOAA weather | `weather/`, `dataset.parquet` |
 
+## Files for the site
+
+```sh
+python -m pipeline.recent      --through 2026-12-24   # the days after the training table ends
+python -m pipeline.export_site --through 2026-12-24   # history, conditions, timeline and monitor list in data/
+```
+
+`pipeline.recent` fills the gap until NOAA adds the month to NARR. It builds the same columns with Open-Meteo weather and writes `recent.parquet`, so `dataset.parquet` keeps one weather source for training. It needs readings, HMS files and labels through the same date. `export_site` joins the two and drops any recent day the training table already has.
+
+Between those runs the update job keeps the published files current with `pipeline.daily`. Once a day, after 12:00 UTC, it adds the last four days to `conditions/`, `history-now/`, `monitors.json` and `timeline.json`. It works from the published files, NOAA and Open-Meteo, so it needs only `numpy` and `pyarrow` and none of `pipeline/cache/`. To fill in by hand, run `python -m pipeline.daily --out PATH --through 2026-12-24` on a checkout of the data branch. Open-Meteo reaches back about three months.
+
+The two weather sources differ. Against NARR for late November 2026 at 60 monitors, Open-Meteo's GFS wind speed averaged 2.8 against 3.6 m/s and its mixing height 393 against 779 m. Temperature (7.0 against 6.2 °C) and humidity (69% against 76%) are closer. Seven other models showed the same pattern, so NARR is the one that runs high. The values are not adjusted. The models learned from NARR, so recent days carry no predictions.
+
 ## Training on it
 
 - Train on `split == "train"`, tune on `"tune"`, score once on `"test"`. The split is by the year of the day being predicted: through 2024, 2025, 2026. No random folds, because neighbouring days and monitors are nearly copies of each other.

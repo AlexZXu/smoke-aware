@@ -89,9 +89,10 @@ def sample(cache, years, lat, lon):
     return days, weather
 
 
-def daily_columns(cache, years, days, lat, lon):
+def daily_columns(cache, years, days, lat, lon, source=None):
+    """source(lat, lon) replaces the NARR files."""
     places, place = np.unique(np.column_stack((lat, lon)), axis=0, return_inverse=True)
-    weather_days, grids = sample(cache, years, *places.T)
+    weather_days, grids = source(*places.T) if source else sample(cache, years, *places.T)
     if days.min() < weather_days[0] or days.max() > weather_days[-1]:
         first, last = (date.fromordinal(int(day)) for day in weather_days[[0, -1]])
         raise ValueError(f"weather covers {first} to {last} only")
