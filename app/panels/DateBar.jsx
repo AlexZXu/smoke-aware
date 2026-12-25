@@ -12,6 +12,8 @@ const STEP_MS = 900
 // Share of monitors at 35.5 µg/m³ or more, and the tint it gives a day
 const TINTS = [[0.15, "#f58a45", "#14191d"], [0.07, "#bd5f27"], [0.03, "#84482a"], [0.01, "#543a2d"]]
 
+const TOGGLE = "ml-1 h-9 rounded-sm px-2.5 text-[13px] hover:bg-white/10 aria-pressed:bg-white/[0.16] aria-pressed:font-medium"
+
 const pad = (number) => String(number).padStart(2, "0")
 const dayName = (date, options) => new Date(toTime(date)).toLocaleDateString("en-US", { timeZone: "UTC", ...options })
 
@@ -91,11 +93,12 @@ function Calendar({ timeline, date, onPick }) {
     )
 }
 
-export default function DateBar({ timeline, date, hour, loading, onDate, onHour }) {
+export default function DateBar({ timeline, home, date, hour, loading, onDate, onHour }) {
     const [playing, setPlaying] = React.useState(false)
     const [open, setOpen] = React.useState(false)
     const box = React.useRef(null)
     const hourly = hour != null
+    const latest = date == timeline?.latest
 
     // Wait for a day to arrive before moving on to the next
     React.useEffect(() => {
@@ -131,11 +134,12 @@ export default function DateBar({ timeline, date, hour, loading, onDate, onHour 
                     <button type="button" className="icon-button" aria-label={playing ? "Pause" : hourly ? "Play the day" : "Play day by day"} onClick={() => setPlaying(!playing)}><Icon name={playing ? "pause" : "play"} className="size-4" /></button>
                     <button type="button" className="icon-button" aria-label="Previous day" disabled={date <= FIRST_DAY} onClick={() => onDate(addDays(date, -1))}><Icon name="left" className="size-4" /></button>
                     <button type="button" className="flex h-9 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm font-medium hover:bg-white/10" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-                        <span><span className="max-[430px]:hidden min-[1024px]:max-[1150px]:hidden">{dayName(date, { weekday: "short" })}, </span>{dayName(date, { month: "short", day: "numeric", year: "numeric" })}</span>
+                        <span><span className="max-[460px]:hidden min-[1024px]:max-[1150px]:hidden">{dayName(date, { weekday: "short" })}, </span>{dayName(date, { month: "short", day: "numeric", year: "numeric" })}</span>
                         <Icon name="down" className="size-3.5 text-dim" />
                     </button>
                     <button type="button" className="icon-button" aria-label="Next day" disabled={date >= timeline.latest} onClick={() => onDate(addDays(date, 1))}><Icon name="right" className="size-4" /></button>
-                    <button type="button" className="ml-1 h-9 rounded-sm px-3 text-[13px] hover:bg-white/10 aria-pressed:bg-white/[0.16] aria-pressed:font-medium" aria-pressed={hourly} onClick={() => onHour(hourly ? null : 12)}>Hourly</button>
+                    {home < timeline.latest && <button type="button" className={TOGGLE} aria-pressed={latest} onClick={() => onDate(latest ? home : timeline.latest)}>Latest</button>}
+                    <button type="button" className={TOGGLE} aria-pressed={hourly} onClick={() => onHour(hourly ? null : 12)}>Hourly</button>
                 </div>
                 {hourly && (
                     <div className="flex items-center gap-3 border-t border-white/[0.12] px-4 py-2">

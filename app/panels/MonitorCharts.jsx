@@ -161,8 +161,8 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
     const dayAt = React.useCallback((i) => addDays(shown.first, hourly ? Math.floor(i / 24) : i), [shown, hourly])
     const onPick = React.useCallback((i) => {
         const picked = dayAt(i)
-        onView({ date: picked == latest ? null : picked, ...(hourly ? { hour: i % 24 } : {}) })
-    }, [dayAt, hourly, latest, onView])
+        onView({ date: picked, ...(hourly ? { hour: i % 24 } : {}) })
+    }, [dayAt, hourly, onView])
     const onPoint = React.useCallback((i) => {
         setAt(i)
         if (i == null || !shown) return onHover(null)

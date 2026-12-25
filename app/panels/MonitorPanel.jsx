@@ -94,7 +94,7 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
                 )}
                 {!charts && days && (
                     <Small title="Past year" first={first} step={DAY} values={days.pm25} normal={days.normal} selected={[start, DAY]}
-                        name={(i) => shortDate(addDays(first, i))} onOpen={() => onView({ charts: "year" })} onPick={(i) => onView({ date: addDays(first, i) == latest ? null : addDays(first, i) })} />
+                        name={(i) => shortDate(addDays(first, i))} onOpen={() => onView({ charts: "year" })} onPick={(i) => onView({ date: addDays(first, i) })} />
                 )}
                 {monitor && !charts && (
                     <>
