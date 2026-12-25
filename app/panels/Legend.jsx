@@ -13,7 +13,7 @@ export default function Legend({ metric }) {
             <div className="relative mt-1 h-4 text-[11px]">
                 {steps.slice(1).map(([low], i) => <span key={low} className="absolute -translate-x-1/2" style={{ left: `${(i + 1) / steps.length * 100}%` }}>{String(low).replace("-", "−")}</span>)}
             </div>
-            {names[0] && <div className="flex justify-between text-[11px] text-dim"><span>{names[0]}</span><span>{names[1]}</span></div>}
+            <div className="flex justify-between text-[11px] text-dim"><span>{names[0] ?? "Low"}</span><span>{unit}</span><span>{names[1] ?? "High"}</span></div>
         </div>
     )
 }

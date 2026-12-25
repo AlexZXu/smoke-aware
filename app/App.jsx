@@ -11,7 +11,7 @@ import { Ranking } from "./panels/MonitorList"
 import Search from "./panels/Search"
 import TablePanel from "./panels/TablePanel"
 import Icon from "./panels/icons"
-import { METRICS, SMOKE, format, measure } from "./map/scales"
+import { METRICS, SMOKE, format, measure, stepOf } from "./map/scales"
 import { photoTiles } from "./map/style"
 import { useView } from "./lib/view"
 import { addDays } from "./lib/dates"
@@ -54,13 +54,13 @@ function useWide() {
 function Tooltip({ hover, monitors, smoke, metric }) {
     if (!hover) return null
     const { kind, properties, x, y } = hover
-    let title, lines
+    let title, lines, value
     if (kind == "monitors") {
         const monitor = monitors.find((item) => item.id == properties.id)
         if (!monitor) return null
         title = monitor.state ? `${monitor.name}, ${monitor.state}` : monitor.name
-        lines = [`${monitor.reading ?? "–"} µg/m³ PM2.5`]
-        if (metric != "pm25") lines.push(`${METRICS[metric].label}: ${format(metric, monitor.value)} ${METRICS[metric].unit}`)
+        value = format(metric, monitor.value)
+        lines = [stepOf(metric, monitor.value)?.[2] ?? METRICS[metric].label]
         if (monitor.smoke > 0) lines.push(`${SMOKE[monitor.smoke]} smoke overhead`)
     }
     else if (kind == "incidents") {
@@ -78,8 +78,9 @@ function Tooltip({ hover, monitors, smoke, metric }) {
     const right = x > window.innerWidth - 260
     return (
         <div className="panel panel-solid pointer-events-none absolute z-10 max-w-64 px-3 py-2 text-[13px] leading-relaxed" style={{ top: Math.min(y + 14, window.innerHeight - 110), ...(right ? { right: window.innerWidth - x + 12 } : { left: x + 12 }) }}>
-            <div className="font-semibold">{title}</div>
-            {lines.map((line) => <div key={line} className="tabular-nums">{line}</div>)}
+            <div className={value ? "text-dim" : "font-semibold"}>{title}</div>
+            {value && <div className="text-xl font-semibold leading-7">{value}</div>}
+            {lines.map((line) => <div key={line}>{line}</div>)}
         </div>
     )
 }
@@ -122,14 +123,11 @@ export default function App() {
     const monitorPanel = <MonitorPanel monitor={selected} info={info} hour={view.hour} live={live} onClose={() => setView({ monitor: null })} />
     const listPanel = (
         <>
-            <div className="flex items-baseline justify-between border-b border-white/[0.12] px-4 py-3">
-                <h2 className="font-semibold leading-5">Highest {view.metric == "pm25" ? "PM2.5" : METRICS[view.metric].label.toLowerCase()}</h2>
-                <span className="text-xs text-dim">{METRICS[view.metric].unit}</span>
-            </div>
+            <h2 className="px-4 pb-2 pt-3.5 text-[15px] font-semibold leading-5">Highest {view.metric == "pm25" ? "PM2.5" : METRICS[view.metric].label.toLowerCase()}</h2>
             {failed ? <p className="flex-1 px-4 py-3">Could not load this day.</p>
                 : day && !isLoading && !monitors.length ? <p className="flex-1 px-4 py-3">No readings on this day.</p>
                 : <Ranking monitors={monitors} metric={view.metric} selected={view.monitor} onSelect={onSelect} />}
-            <button type="button" className="row !h-10 border-t border-white/[0.12]" onClick={() => setView({ table: true })}>All monitors<Icon name="right" className="ml-auto size-3.5 text-dim" /></button>
+            <button type="button" className="row !h-10 rounded-b-xl border-t border-white/[0.12] text-dim" onClick={() => setView({ table: true })}>All monitors<Icon name="right" className="ml-auto size-3.5 text-dim" /></button>
         </>
     )
     const dateBar = <DateBar timeline={timeline} date={date} hour={view.hour} loading={isLoading} onDate={onDate} onHour={onHour} />
@@ -142,8 +140,8 @@ export default function App() {
             {wide ? (
                 <>
                     <div className="panel absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-64 flex-col">
-                        <h1 className="px-4 py-3 text-[15px] font-semibold leading-5">Smoke Aware</h1>
-                        <div className="border-y border-white/[0.12]"><Search onPick={(monitor) => onSelect(monitor.id)} /></div>
+                        <h1 className="flex items-center gap-2.5 px-4 pb-2.5 pt-3.5 text-base font-semibold leading-5"><img src="/icon.svg" alt="" className="size-6" />Smoke Aware</h1>
+                        <div className="mx-3 mb-1 rounded-md bg-white/[0.09]"><Search onPick={(monitor) => onSelect(monitor.id)} /></div>
                         <div className="min-h-0 overflow-auto">{layersPanel}</div>
                     </div>
                     <div className="panel absolute right-4 top-4 flex w-[284px] flex-col" style={{ maxHeight: "min(640px, calc(100% - 64px))", height: open ? "auto" : "min(527px, calc(100% - 64px))" }}>{open ? monitorPanel : listPanel}</div>

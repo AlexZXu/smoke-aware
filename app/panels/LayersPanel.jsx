@@ -25,9 +25,9 @@ export default function LayersPanel({ monitors, metric, base, layers, smoke, pho
             <section className="pb-3">
                 <h2 className="heading">Monitors</h2>
                 <div role="group" aria-label="What the monitors show">
-                    {Object.entries(METRICS).map(([name, { label, unit }]) => (
+                    {Object.entries(METRICS).map(([name, { label }]) => (
                         <button key={name} type="button" aria-pressed={name == metric} disabled={name != metric && !has(name)} className="row" onClick={() => onView({ metric: name == "pm25" ? null : name })}>
-                            {label}<span className="ml-auto text-xs font-normal text-dim">{unit}</span>
+                            {label}
                         </button>
                     ))}
                 </div>
@@ -44,7 +44,7 @@ export default function LayersPanel({ monitors, metric, base, layers, smoke, pho
             </section>
             <section className="pb-4">
                 <h2 className="heading flex justify-between">Background{base == "photo" && photo.date && <span className="font-normal">{shortDate(photo.date)}</span>}</h2>
-                <div role="group" aria-label="Background" className="mx-4 grid grid-cols-[1fr_1.25fr_0.8fr] divide-x divide-white/20 rounded-sm border border-white/20">
+                <div role="group" aria-label="Background" className="mx-4 grid grid-cols-[1fr_1.25fr_0.8fr] divide-x divide-white/20 overflow-hidden rounded-md border border-white/20">
                     {Object.entries(BASES).map(([name, label]) => (
                         <button key={name} type="button" aria-pressed={name == base} className="row justify-center whitespace-nowrap !h-8 !px-0 text-[13px]" onClick={() => onView({ base: name == "sharp" ? null : name })}>{label}</button>
                     ))}

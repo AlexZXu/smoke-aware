@@ -61,7 +61,7 @@ export function Ranking({ monitors, metric, selected, onSelect }) {
                         <button type="button" className="row !h-[34px]" aria-current={monitor.id == selected} onClick={() => onSelect(monitor.id)}>
                             <Dot color={colorOf(metric, monitor.value)} />
                             <span className="min-w-0 truncate">{monitor.name}{monitor.state && <span className="text-dim">, {monitor.state}</span>}</span>
-                            <span className="ml-auto tabular-nums">{format(metric, monitor.value)}</span>
+                            <span className="ml-auto font-semibold tabular-nums">{format(metric, monitor.value)}</span>
                         </button>
                     </li>
                 ))}

@@ -1,4 +1,4 @@
-// What monitors can be coloured by. Each step is [lowest value, colour, label].
+// What monitors can be coloured by. Each step is [lowest value, colour, label]. `calm` is the step for nothing unusual.
 // EPA's AQI colours by PM2.5 in µg/m³, 2024 breakpoints
 const AQI = [
     [-Infinity, "#00e400", "Good"],
@@ -16,15 +16,15 @@ function steps(colors, lows) {
 }
 
 export const METRICS = {
-    pm25: { label: "PM2.5", unit: "µg/m³", decimals: 1, steps: AQI },
+    pm25: { label: "PM2.5", unit: "µg/m³", decimals: 1, calm: 0, steps: AQI },
     excess: {
-        label: "Above normal", unit: "µg/m³", decimals: 1, signed: true,
+        label: "Above normal", unit: "µg/m³", decimals: 1, signed: true, calm: 1,
         steps: steps(["#338ced", "#efefef", "#f6b9a8", "#ec7a63", "#d03b32", "#7d1416"], [-2, 2, 10, 25, 50]),
         value: (monitor, reading) => reading == null || monitor.normal == null ? null : reading - monitor.normal,
     },
-    predicted: { label: "Forecast", unit: "µg/m³", decimals: 1, steps: AQI },
+    predicted: { label: "Forecast", unit: "µg/m³", decimals: 1, calm: 0, steps: AQI },
     chance: {
-        label: "Smoke chance", unit: "%", decimals: 0, steps: steps(ORANGES, [10, 25, 50, 75]),
+        label: "Smoke chance", unit: "%", decimals: 0, calm: 0, steps: steps(ORANGES, [10, 25, 50, 75]),
         value: (monitor) => monitor.chance == null ? null : monitor.chance * 100,
     },
     wind: { label: "Wind speed", unit: "m/s", decimals: 1, steps: steps(BLUES, [1, 2, 4, 6, 9]) },
@@ -41,6 +41,14 @@ export const NO_VALUE = "#aab4b8"
 export function stepOf(metric, value) {
     if (value == null) return null
     return METRICS[metric].steps.findLast(([low]) => value >= low)
+}
+
+// How much a monitor should stand out, 0 to 1. Clean air stays quiet. Weather has no bad end, so every monitor counts the same.
+export function weightOf(metric, value) {
+    const { steps, calm } = METRICS[metric]
+    if (calm == null) return 0.12
+    if (value == null) return 0
+    return Math.max(0, steps.indexOf(stepOf(metric, value)) - calm) / (steps.length - 1 - calm)
 }
 
 export const colorOf = (metric, value) => stepOf(metric, value)?.[1] ?? NO_VALUE

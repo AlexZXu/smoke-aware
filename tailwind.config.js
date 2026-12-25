@@ -9,7 +9,7 @@ module.exports = {
     extend: {
       colors: {
         ground: "#1b1e20",
-        dim: "#b7bdc0",
+        dim: "#c3cacd",
         space: "#0a1013",
       },
       backgroundImage: {

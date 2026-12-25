@@ -4,7 +4,7 @@ import React from "react"
 import { AttributionControl, Map as MapLibreMap, setWorkerUrl } from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
 import { buildStyle, photoTiles } from "./style"
-import { colorOf } from "./scales"
+import { colorOf, weightOf } from "./scales"
 import { LAYERS } from "../lib/view"
 
 setWorkerUrl("/maplibre-gl-worker.mjs")
@@ -77,6 +77,7 @@ function monitorFeatures(monitors, metric) {
     return monitors.map((monitor) => point(monitor.longitude, monitor.latitude, {
         id: monitor.id,
         color: colorOf(metric, monitor.value),
+        weight: weightOf(metric, monitor.value),
         order: monitor.value ?? -999,  // the highest value ends up on top
         ...(monitor.wind != null && monitor.wind_dir != null ? { wind: monitor.wind, wind_dir: monitor.wind_dir } : {}),
     }))
