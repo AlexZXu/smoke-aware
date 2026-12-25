@@ -162,7 +162,7 @@ def write_monitors(out, table):
 
 
 def day_means(out, wrcc, day):
-    if day.year < FIRST_AIRFIRE_YEAR:
+    if day.year < FIRST_AIRFIRE_YEAR and os.path.isdir(wrcc):
         path = os.path.join(wrcc, f"smoke_summary_{day:%y_%m_%d}.csv")
         if not os.path.exists(path):
             return []

@@ -1,21 +1,16 @@
+import { existsSync } from 'fs'
 import { readFile } from 'fs/promises'
 import path from 'path'
 import { parse } from 'csv-parse/sync'
-import { addDays, daysBetween } from './dates'
+import { addDays, daysBetween } from './dates.js'
 
 const DATA_URL = process.env.DATA_URL ?? "https://raw.githubusercontent.com/AlexZXu/smoke-aware-data/data"
-// AirFire has only a few WRCC monitors before 2014, fewer than the summaries saved in sample_data
+// The optional local WRCC archive has more early monitors than the published daily files.
+const WRCC_DIR = path.join(process.cwd(), "app/lib/sample_data")
+const HAS_WRCC = existsSync(WRCC_DIR)
 const LAST_WRCC_DAY = "2013-12-31"
 
-// Column order of the WRCC summaries, after the date
-const WRCC_TEXT = { 1: "name", 21: "LastObv", 22: "qcReportLink" }
-const WRCC_NUMBERS = {
-    2: "latitude", 3: "longitude", 5: "ConcentrationMean", 6: "ConcentrationMax", 7: "ConcentrationMin",
-    8: "WindAvg", 9: "WindDir", 10: "TempMean", 11: "TempMax", 12: "TempMin",
-    13: "HumidityMean", 14: "HumidityMax", 15: "HumidityMin", 16: "BaroPress",
-    17: "VoltageMean", 18: "VoltageMax", 19: "VoltageMin", 20: "AirFlowMean",
-}
-const FIRST_HOUR = 23
+const WRCC_FIRST_HOUR = 23
 
 // What the map draws besides monitors: { plumes, fires, incidents, updated, sources }.
 // null when there is no file for that day. Each of the three is null until its source has the day.
@@ -26,41 +21,37 @@ export async function loadSmoke(year, month, day) {
     }
 
     const key = date.toISOString().slice(0, 10)
-    const res = await fetch(`${DATA_URL}/smoke/${key.slice(0, 4)}/${key}.json`, { next: { revalidate: 900 } })
-    if (res.status == 404) {
-        return null
-    }
-    if (!res.ok) {
-        throw new Error(`smoke for ${key} returned ${res.status}`)
-    }
-    return res.json()
+    return loadFile(`smoke/${key.slice(0, 4)}/${key}.json`, `smoke for ${key}`)
 }
 
 async function loadWrccDay(key) {
     const file = `smoke_summary_${key.slice(2).replaceAll("-", "_")}.csv`
     let text
     try {
-        text = await readFile(path.join(process.cwd(), "app/lib/sample_data", file), "latin1")
+        text = await readFile(path.join(WRCC_DIR, file), "latin1")
     }
     catch (err) {
-        if (err.code == "ENOENT") return { rows: [] }
+        if (err.code == "ENOENT") return []
         throw err
     }
 
     const lines = parse(text, { relax_column_count: true }).slice(2)
-    const rows = lines.filter((line) => line.length > FIRST_HOUR).map((line) => {
-        const row = {}
-        for (const i in WRCC_TEXT) {
-            row[WRCC_TEXT[i]] = line[i] == "-9999" ? "" : line[i]
-        }
-        for (const i in WRCC_NUMBERS) {
-            row[WRCC_NUMBERS[i]] = toNumber(line[i]) ?? ""
-        }
-        row.stationId = line[4].substring(line[4].indexOf("?id") + 3, line[4].indexOf("+"))
-        row.hourly = line.slice(FIRST_HOUR, FIRST_HOUR + 24).map(toNumber)
-        return row
-    })
-    return { rows }
+    return lines.filter((line) => line.length > WRCC_FIRST_HOUR).map(fromWrcc)
+}
+
+function fromWrcc(line) {
+    const link = line[4]
+    const hourly = line.slice(WRCC_FIRST_HOUR, WRCC_FIRST_HOUR + 24).map(toNumber)
+    return {
+        id: link.substring(link.indexOf("?id") + 3, link.indexOf("+")),
+        name: line[1] == "-9999" ? "" : line[1], state: "",
+        latitude: toNumber(line[2]) ?? "", longitude: toNumber(line[3]) ?? "",
+        feed: "wrcc", temporary: true,
+        mean: toNumber(line[5]), max: toNumber(line[6]), min: toNumber(line[7]),
+        hours: hourly.filter((value) => value != null).length, hourly,
+        wind: toNumber(line[8]), wind_dir: toNumber(line[9]),
+        temp: toNumber(line[10]), humidity: toNumber(line[13]),
+    }
 }
 
 function toNumber(text) {
@@ -69,10 +60,10 @@ function toNumber(text) {
 }
 
 // A published file, or null when it does not exist
-export async function loadFile(name) {
+export async function loadFile(name, description = name) {
     const res = await fetch(`${DATA_URL}/${name}`, { next: { revalidate: 900 } })
     if (res.status == 404) return null
-    if (!res.ok) throw new Error(`${name} returned ${res.status}`)
+    if (!res.ok) throw new Error(`${description} returned ${res.status}`)
     return res.json()
 }
 
@@ -81,8 +72,8 @@ export async function loadFile(name) {
 export async function loadMonitors(key) {
     const year = key.slice(0, 4)
     if (key <= LAST_WRCC_DAY) {
-        const { rows } = await loadWrccDay(key)
-        return { date: key, monitors: rows.map(fromWrcc) }
+        const monitors = HAS_WRCC ? await loadWrccDay(key) : (await loadFile(`days/${year}/${key}.json`))?.monitors ?? []
+        return { date: key, monitors }
     }
 
     const [day, conditions] = await Promise.all([
@@ -140,16 +131,4 @@ function standardOffset(timezone, year) {
         return (local - time) / 3600000
     })
     return Math.min(...offsets)
-}
-
-const known = (value) => value === "" ? null : value
-
-function fromWrcc(row) {
-    return {
-        id: row.stationId, name: row.name, state: "", latitude: row.latitude, longitude: row.longitude,
-        feed: "wrcc", temporary: true,
-        mean: known(row.ConcentrationMean), max: known(row.ConcentrationMax), min: known(row.ConcentrationMin),
-        hours: row.hourly.filter((value) => value != null).length, hourly: row.hourly,
-        wind: known(row.WindAvg), wind_dir: known(row.WindDir), temp: known(row.TempMean), humidity: known(row.HumidityMean),
-    }
 }
