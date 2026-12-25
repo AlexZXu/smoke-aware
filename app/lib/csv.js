@@ -39,9 +39,11 @@ export async function everyMonitor({ first, last, hourly, signal, onProgress }) 
     const days = Array.from({ length: daysBetween(first, last) + 1 }, (_, i) => addDays(first, i))
     let rows = 0
     const parts = await inOrder(days, async (day) => {
-        const { monitors } = await fetcher(`/api/day/${day}?only=monitors`, { signal })
+        const { monitors, weather_at } = await fetcher(`/api/day/${day}?only=monitors`, { signal })
+        // Every other row holds daily means, so leave out weather from a single moment
+        const known = weather_at ? columns.map(([name, key]) => AROUND.some(([other]) => other == name) ? null : key) : columns.map(([, key]) => key)
         rows += monitors.length
-        return monitors.map((monitor) => line([day, ...columns.map(([, key]) => monitor[key]), ...(hourly ? monitor.hourly : [])])).join("")
+        return monitors.map((monitor) => line([day, ...known.map((key) => monitor[key]), ...(hourly ? monitor.hourly : [])])).join("")
     }, onProgress)
     return { rows, parts: [line(["date", ...columns.map(([name]) => name), ...(hourly ? HOURS.map((hour) => `pm25_${pad(hour)}h`) : [])]), ...parts] }
 }

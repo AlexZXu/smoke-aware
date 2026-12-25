@@ -29,7 +29,7 @@ export function useView() {
     const view = {
         place: React.useMemo(() => placeFrom(place), [place]),
         panel: PANELS.includes(params.get("panel")) ? params.get("panel") : null,
-        date: isDate(params.get("date")) ? params.get("date") : null,  // null is the latest day
+        date: isDate(params.get("date")) ? params.get("date") : null,  // null is the last full day
         monitor: params.get("monitor"),
         metric: params.get("color") in METRICS && !METRICS[params.get("color")].hidden ? params.get("color") : "pm25",
         base: BASES.includes(params.get("base")) ? params.get("base") : "sharp",

@@ -3,7 +3,7 @@ import { existsSync } from "node:fs"
 import test from "node:test"
 import { cut, windowAround } from "../app/charts/data.js"
 import { everyMonitor } from "../app/lib/csv.js"
-import { addDays, hourName } from "../app/lib/dates.js"
+import { addDays, hourName, lastFullDay } from "../app/lib/dates.js"
 import { loadHours, loadMonitors, loadSmoke } from "../app/lib/days.js"
 import { fetcher } from "../app/lib/fetcher.js"
 import { findMonitors } from "../app/lib/places.js"
@@ -49,6 +49,13 @@ test("live, daily and hourly readings handle missing hours and instrument faults
     assert.equal(value("pm25", null, false), null)
     assert.equal(value("excess", 0, false), -1)
     assert.equal(value("chance", null, false), 45)
+})
+
+test("the site opens on the last day of the timeline", () => {
+    const timeline = { first: "2026-12-23", monitors: [5, 5], latest: "2026-12-25" }
+    assert.equal(lastFullDay(timeline), "2026-12-24")
+    assert.equal(lastFullDay({ ...timeline, latest: "2026-12-23" }), "2026-12-23")
+    assert.equal(lastFullDay({ latest: "2026-12-25" }), "2026-12-25")
 })
 
 test("map breakpoints and table precision remain distinct", () => {
@@ -100,6 +107,16 @@ test("CSV downloads forward cancellation signals and preserve quotes, zeros and 
     assert.equal(rows, 1)
     assert.ok(parts[1].startsWith('2024-02-29,1,"Site, ""A""",,,,0,'))
     assert.ok(parts[1].endsWith(",,1\n"))
+})
+
+test("downloads leave out weather from the day in progress", async (t) => {
+    let weather_at
+    t.mock.method(globalThis, "fetch", async () => Response.json({ monitors: [{ id: "a", mean: 7, temp: 21.5 }], weather_at }))
+    const row = async () => (await everyMonitor({ first: "2026-12-25", last: "2026-12-25", hourly: false, onProgress() {} })).parts[1]
+    assert.match(await row(), /^2026-12-25,a,.*,7,.*,21\.5,/)
+    weather_at = "2026-12-25T18:00Z"
+    assert.match(await row(), /^2026-12-25,a,.*,7,/)
+    assert.doesNotMatch(await row(), /21\.5/)
 })
 
 test("satellite photos fall back up to three days, including across product changes", async (t) => {

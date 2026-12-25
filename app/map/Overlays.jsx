@@ -90,7 +90,7 @@ export function DesktopLayout({ layout, search, layers, tabs, list, details, dat
                 {open ? details : list}
             </div>
             <div className="pointer-events-none absolute bottom-4 left-[288px] z-10 flex justify-center" style={{ right: width + 32 }}>
-                <div className="pointer-events-auto w-[340px] max-w-full">{dateBar}</div>
+                <div className="pointer-events-auto w-[400px] max-w-full">{dateBar}</div>
             </div>
         </>
     )

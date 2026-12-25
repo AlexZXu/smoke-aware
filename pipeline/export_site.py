@@ -94,7 +94,7 @@ def site_columns(table):
     }
 
 
-def write_conditions(out, table, columns):
+def write_conditions(out, table, columns, **about):
     days = ordinals(table["date"])
     ids = table["id"].to_pylist()
     order = np.argsort(days, kind="stable")
@@ -104,7 +104,7 @@ def write_conditions(out, table, columns):
         monitors = {ids[i]: [columns[name][i] for name in CONDITIONS] for i in rows}
         write_json(
             os.path.join(out, "conditions", str(day.year), f"{day}.json"),
-            {"date": str(day), "columns": CONDITIONS, "monitors": monitors},
+            {"date": str(day), **about, "columns": CONDITIONS, "monitors": monitors},
         )
     print("conditions", len(groups), "days", flush=True)
 

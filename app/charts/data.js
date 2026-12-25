@@ -19,6 +19,15 @@ export function cut(history, first, count) {
 
 export const timesFrom = (first, count, step) => Array.from({ length: count }, (_, i) => toTime(first) / 1000 + i * step)
 
+// Weather at a monitor right now, for the latest day. The same model the update job uses, so the panel and the map agree
+export async function fetchNow([, latitude, longitude]) {
+    const params = new URLSearchParams({ latitude: latitude.toFixed(4), longitude: longitude.toFixed(4), current: Object.values(WEATHER).join(), models: "gfs_global", wind_speed_unit: "ms" })
+    const res = await fetch(`https://api.open-meteo.com/v1/forecast?${params}`)
+    if (!res.ok) throw new Error(`Weather returned ${res.status}`)
+    const { current } = await res.json()
+    return Object.fromEntries(Object.entries(WEATHER).map(([name, key]) => [name, current[key]]))
+}
+
 // Hourly weather from Open-Meteo for the same hours as the readings. The visitor's browser asks for it directly.
 export async function fetchWeather([, first, count, latitude, longitude, offset]) {
     const start = toTime(first) - offset * 3600000

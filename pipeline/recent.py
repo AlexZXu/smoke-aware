@@ -51,25 +51,34 @@ def daily_means(hourly):
     return [*wind(u, v), u, v, temp.mean(axis=1), humidity.mean(axis=1), height.mean(axis=1)]
 
 
-def sample(first, last, lat, lon):
-    """The same shape weather.sample returns: the days, then a (days, places) grid per column."""
-    parts = []
+def fetch_places(lat, lon, query):
+    places = []
     for start in range(0, len(lat), PLACES):
         chunk = slice(start, start + PLACES)
-        query = {
+        where = {
             "latitude": ",".join(f"{value:.4f}" for value in lat[chunk]),
             "longitude": ",".join(f"{value:.4f}" for value in lon[chunk]),
-            "hourly": ",".join(HOURLY),
-            "models": MODEL,
-            "start_date": first,
-            "end_date": last,
-            "wind_speed_unit": "ms",
-            "timezone": "GMT",
         }
-        parts += [daily_means(place["hourly"]) for place in fetch(query)]
-        print("weather", len(parts), "of", len(lat), "places", flush=True)
+        places += fetch({**where, **query, "models": MODEL, "wind_speed_unit": "ms", "timezone": "GMT"})
+        print("weather", len(places), "of", len(lat), "places", flush=True)
+    return places
+
+
+def sample(first, last, lat, lon):
+    """The same shape weather.sample returns: the days, then a (days, places) grid per column."""
+    places = fetch_places(lat, lon, {"hourly": ",".join(HOURLY), "start_date": first, "end_date": last})
+    parts = [daily_means(place["hourly"]) for place in places]
     grids = np.array(parts, dtype=np.float32).transpose(1, 2, 0)
     return np.arange(first.toordinal(), last.toordinal() + 1), dict(zip(COLUMNS, grids, strict=True))
+
+
+def sample_now(today, lat, lon):
+    """The weather this moment, in the shape sample gives for one day."""
+    places = fetch_places(lat, lon, {"current": ",".join(HOURLY)})
+    # An hour that stays the same all day has itself as its mean
+    parts = [daily_means({name: [place["current"][name]] * 24 for name in HOURLY}) for place in places]
+    grids = np.array(parts, dtype=np.float32).transpose(1, 2, 0)
+    return np.array([today.toordinal()]), dict(zip(COLUMNS, grids, strict=True))
 
 
 def main():
