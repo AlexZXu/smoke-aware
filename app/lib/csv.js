@@ -1,4 +1,5 @@
-import { addDays, daysBetween } from "./dates"
+import { fetcher } from "./fetcher.js"
+import { addDays, daysBetween } from "./dates.js"
 
 const AT_ONCE = 4  // days or weeks fetched side by side
 const pad = (number) => String(number).padStart(2, "0")
@@ -17,12 +18,6 @@ const line = (cells) => cells.map((cell) => {
     const text = String(cell ?? "")
     return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }).join(",") + "\n"
-
-async function get(url, signal) {
-    const res = await fetch(url, { signal })
-    if (!res.ok) throw new Error(`${url} returned ${res.status}`)
-    return res.json()
-}
 
 // Runs `load` on every item, a few at a time, and keeps the results in order
 async function inOrder(items, load, onProgress) {
@@ -44,7 +39,7 @@ export async function everyMonitor({ first, last, hourly, signal, onProgress }) 
     const days = Array.from({ length: daysBetween(first, last) + 1 }, (_, i) => addDays(first, i))
     let rows = 0
     const parts = await inOrder(days, async (day) => {
-        const { monitors } = await get(`/api/day/${day}?only=monitors`, signal)
+        const { monitors } = await fetcher(`/api/day/${day}?only=monitors`, { signal })
         rows += monitors.length
         return monitors.map((monitor) => line([day, ...columns.map(([, key]) => monitor[key]), ...(hourly ? monitor.hourly : [])])).join("")
     }, onProgress)
@@ -58,7 +53,7 @@ export async function oneMonitor({ monitor, first, last, hourly, signal, onProgr
         const weeks = Array.from({ length: Math.ceil((daysBetween(first, last) + 1) / 7) }, (_, i) => addDays(first, i * 7))
         let rows = 0
         const parts = await inOrder(weeks, async (week) => {
-            const { pm25 } = await get(`/api/hours/${monitor.id}?first=${week}`, signal)
+            const { pm25 } = await fetcher(`/api/hours/${monitor.id}?first=${week}`, { signal })
             return pm25.map((value, i) => {
                 const day = addDays(week, Math.floor(i / 24))
                 if (value == null || day > last) return ""
@@ -69,7 +64,7 @@ export async function oneMonitor({ monitor, first, last, hourly, signal, onProgr
         return { rows, parts: [line(["date", "hour", ...MONITOR.map(([name]) => name), "pm25"]), ...parts] }
     }
 
-    const history = await get(`/api/history/${monitor.id}`, signal)
+    const history = await fetcher(`/api/history/${monitor.id}`, { signal })
     const columns = [["pm25_mean", "pm25"], ["pm25_max", "max"], ...AROUND]
     const lines = (history?.columns.pm25 ?? []).flatMap((value, i) => {
         const day = addDays(history.first, i)

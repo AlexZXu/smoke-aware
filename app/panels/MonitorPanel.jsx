@@ -8,7 +8,7 @@ import Chart from "../charts/Chart"
 import { DAY, HOUR, cut, inWindow, timesFrom, windowAround } from "../charts/data"
 import { NORMAL, barsOf, topOf } from "../charts/look"
 import { SMOKE, colorOf, compass, format, stepOf } from "../map/scales"
-import { addDays, shortDate, toTime } from "../lib/dates"
+import { addDays, hourName, shortDate, toTime } from "../lib/dates"
 
 const YEAR = 365
 const text = (value, unit = "", decimals = 0) => value == null ? null : `${value.toLocaleString("en-US", { maximumFractionDigits: decimals }).replace("-", "−")}${unit && ` ${unit}`}`
@@ -30,7 +30,7 @@ function Small({ title, name, first, step, values, normal, selected, onOpen, onP
     )
 }
 
-export default function MonitorPanel({ id, monitor, info, date, hour, live, latest, history, historyLoading, charts, fetcher, onView, onBack, onClose }) {
+export default function MonitorPanel({ id, monitor, info, date, hour, live, latest, history, historyLoading, charts, onView, onBack, onClose }) {
     const [hovered, setHovered] = React.useState(null)  // what the charts have under the pointer
     const reading = hovered && charts ? hovered.value : monitor?.reading
     // The year stays put while the day moves inside it
@@ -88,7 +88,7 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
                     <>
                         {monitor.hourly && (
                             <Small title="By hour" first={date} step={HOUR} values={monitor.hourly} normal={normals} selected={hour == null ? undefined : [start + hour * HOUR, HOUR]}
-                                name={(i) => `${i % 12 || 12} ${i < 12 ? "am" : "pm"}`} onOpen={() => onView({ charts: "day" })} onPick={(i) => onView({ hour: i })} />
+                                name={hourName} onOpen={() => onView({ charts: "day" })} onPick={(i) => onView({ hour: i })} />
                         )}
                     </>
                 )}
@@ -111,7 +111,7 @@ export default function MonitorPanel({ id, monitor, info, date, hour, live, late
                     </>
                 )}
             </div>
-            {charts && <MonitorCharts key={id} id={id} range={charts} date={date} hour={hour} latest={latest} history={history} historyLoading={historyLoading} fetcher={fetcher} onView={onView} onHover={setHovered} />}
+            {charts && <MonitorCharts key={id} id={id} range={charts} date={date} hour={hour} latest={latest} history={history} historyLoading={historyLoading} onView={onView} onHover={setHovered} />}
         </section>
     )
 }

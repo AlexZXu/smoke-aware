@@ -3,6 +3,7 @@
 import React from "react"
 import uPlot from "uplot"
 import "uplot/dist/uPlot.min.css"
+import { hourName } from "../lib/dates"
 import { DAY, HOUR } from "./data"
 
 const GRID = "rgb(255 255 255 / 0.1)"
@@ -17,7 +18,7 @@ function ticks(from, to, width) {
     const days = (to - from) / DAY
     if (days <= 1) {
         const step = width > 330 ? 3 : width > 180 ? 6 : 12
-        return Array.from({ length: 24 / step }, (_, i) => [from + i * step * HOUR, `${(i * step) % 12 || 12} ${i * step < 12 ? "am" : "pm"}`])
+        return Array.from({ length: 24 / step }, (_, i) => [from + i * step * HOUR, hourName(i * step)])
     }
     if (days <= 7) {
         const midnight = Math.ceil(from / DAY) * DAY
@@ -42,7 +43,9 @@ function Chart({ times, step, bars, lines = [], flags, low = 0, high, selected, 
     const box = React.useRef(null)
     const plot = React.useRef(null)
     const latest = React.useRef({})
-    latest.current = { selected, onHover, onPick }
+    React.useLayoutEffect(() => {
+        latest.current = { selected, onHover, onPick }
+    }, [selected, onHover, onPick])
 
     React.useEffect(() => {
         const element = box.current

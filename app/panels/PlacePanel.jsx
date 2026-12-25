@@ -7,19 +7,20 @@ import { Dot } from "./MonitorList"
 import Chart from "../charts/Chart"
 import { HOUR } from "../charts/data"
 import { LINE, aqiColor, barsOf } from "../charts/look"
-import { colorOf, format, stepOf } from "../map/scales"
+import { METRICS, colorOf, format, stepOf } from "../map/scales"
 import { fetchAir, kilometers } from "../lib/places"
 
 const FAR = 100  // km, beyond which a monitor says little about a place
 const MOST = 3
+const pollutant = (label, high) => ({ label, unit: METRICS.pm25.unit, high })
 const AIR = {
     us_aqi: { label: "Air quality index", high: 50 },
-    pm25: { label: "PM2.5", unit: "µg/m³", high: 15 },
-    pm10: { label: "PM10", unit: "µg/m³", high: 15 },
-    ozone: { label: "Ozone", unit: "µg/m³", high: 50 },
-    no2: { label: "Nitrogen dioxide", unit: "µg/m³", high: 10 },
-    so2: { label: "Sulfur dioxide", unit: "µg/m³", high: 5 },
-    co: { label: "Carbon monoxide", unit: "µg/m³", high: 100 },
+    pm25: pollutant(METRICS.pm25.label, 15),
+    pm10: pollutant("PM10", 15),
+    ozone: pollutant("Ozone", 50),
+    no2: pollutant("Nitrogen dioxide", 10),
+    so2: pollutant("Sulfur dioxide", 5),
+    co: pollutant("Carbon monoxide", 100),
 }
 
 const hourName = (time) => new Date(time * 1000).toLocaleString("en-US", { timeZone: "UTC", weekday: "short", hour: "numeric" })
@@ -74,7 +75,7 @@ export default function PlacePanel({ place, monitors, hour, live, onSelect, onCl
                         <div className="px-4">
                             <div className="flex items-baseline gap-1.5">
                                 <span className="text-4xl font-semibold">{format("pm25", first.reading)}</span>
-                                <span className="text-[13px] text-dim">µg/m³</span>
+                                <span className="text-[13px] text-dim">{METRICS.pm25.unit}</span>
                             </div>
                             <p className="flex items-center gap-2 pb-3.5 pt-1">
                                 <Dot color={colorOf("pm25", first.reading)} />{stepOf("pm25", first.reading)[2]}

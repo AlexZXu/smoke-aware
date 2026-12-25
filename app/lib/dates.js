@@ -1,4 +1,7 @@
 // Days are YYYY-MM-DD strings everywhere. These only ever do calendar arithmetic, in UTC.
+export const FIRST_DAY = "2010-01-01"
+export const hourName = (hour) => `${hour % 12 || 12} ${hour < 12 ? "am" : "pm"}`
+
 const DAY = 86400000
 
 export const toTime = (date) => Date.parse(`${date}T00:00:00Z`)

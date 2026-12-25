@@ -1,30 +1,35 @@
 "use client"
 
 import React from "react"
-import { METRICS, SMOKE, colorOf, format } from "../map/scales"
+import { FIELDS, METRICS, SMOKE, colorOf, format, formatNumber } from "../map/scales"
 
-const number = (name, decimals = 0) => (monitor) => monitor[name] == null ? "–" : monitor[name].toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).replace("-", "−")
 export const ROW = 34  // px, the height every row is drawn at
 
-// Every column of the full table. `sort` is the number or text rows are ordered by.
+function numberColumn(key, field = FIELDS[key]) {
+    return {
+        key, title: field.short ?? field.label, unit: field.unit,
+        cell: (monitor) => formatNumber(monitor[key], field),
+    }
+}
+
 const COLUMNS = [
-    { key: "name", title: "Monitor", width: "minmax(14rem,2fr)", text: true, sort: (m) => m.name, cell: (m) => m.name },
-    { key: "state", title: "State", width: "4.5rem", text: true, sort: (m) => m.state, cell: (m) => m.state },
-    { key: "mean", title: "PM2.5", unit: "µg/m³", sort: (m) => m.mean, cell: number("mean", 1) },
-    { key: "max", title: "Peak hour", unit: "µg/m³", sort: (m) => m.max, cell: number("max", 1) },
-    { key: "normal", title: "Normal", unit: "µg/m³", sort: (m) => m.normal, cell: number("normal", 1) },
-    { key: "smoke", title: "Smoke", sort: (m) => m.smoke, cell: (m) => SMOKE[m.smoke] ?? "–" },
-    { key: "fire_km", title: "Nearest fire", unit: "km", sort: (m) => m.fire_km, cell: (m) => m.fire_km >= 1000 ? "1,000+" : number("fire_km")(m) },
-    { key: "wind", title: "Wind", unit: "m/s", sort: (m) => m.wind, cell: number("wind", 1) },
-    { key: "temp", title: "Temp.", unit: "°C", sort: (m) => m.temp, cell: number("temp", 1) },
-    { key: "humidity", title: "Humidity", unit: "%", sort: (m) => m.humidity, cell: number("humidity") },
-    { key: "mixing", title: "Mixing height", unit: "m", sort: (m) => m.mixing, cell: number("mixing") },
-    { key: "predicted", title: "Forecast", unit: "µg/m³", sort: (m) => m.predicted, cell: number("predicted", 1) },
+    { key: "name", title: "Monitor", width: "minmax(14rem,2fr)", text: true },
+    { key: "state", title: "State", width: "4.5rem", text: true, cell: (m) => m.state },
+    numberColumn("mean", FIELDS.pm25),
+    numberColumn("max"),
+    numberColumn("normal"),
+    { key: "smoke", title: FIELDS.smoke.label, cell: (m) => SMOKE[m.smoke] ?? "–" },
+    numberColumn("fire_km"),
+    numberColumn("wind"),
+    numberColumn("temp"),
+    numberColumn("humidity"),
+    numberColumn("mixing"),
+    numberColumn("predicted"),
 ]
 
-function compare(sort, down) {
+function compare(key, down) {
     return (a, b) => {
-        const x = sort(a), y = sort(b)
+        const x = a[key], y = b[key]
         if (x == null || y == null) return (x == null) - (y == null)  // unknown values stay at the bottom
         const order = typeof x == "string" ? x.localeCompare(y) : x - y
         return down ? -order : order
@@ -72,9 +77,9 @@ export function Ranking({ monitors, metric, selected, onSelect }) {
 
 export function Table({ monitors, onSelect }) {
     const [sorting, setSorting] = React.useState({ key: "mean", down: true })
-    const columns = COLUMNS.filter((col) => col.text || col.key == "mean" || monitors.some((monitor) => col.sort(monitor) != null))
-    const active = columns.find((col) => col.key == sorting.key) ?? columns[2]
-    const rows = React.useMemo(() => [...monitors].sort(compare(active.sort, sorting.down)), [monitors, active, sorting.down])
+    const columns = COLUMNS.filter((col) => col.text || col.key == "mean" || monitors.some((monitor) => monitor[col.key] != null))
+    const active = columns.some((col) => col.key == sorting.key) ? sorting.key : "mean"
+    const rows = React.useMemo(() => [...monitors].sort(compare(active, sorting.down)), [monitors, active, sorting.down])
     const { box, onScroll, from, to } = useRows(rows.length)
     const template = { gridTemplateColumns: columns.map((col) => col.width ?? "minmax(5.75rem,1fr)").join(" ") }
 
@@ -83,8 +88,8 @@ export function Table({ monitors, onSelect }) {
             <div role="table" aria-label="Monitors" aria-rowcount={rows.length + 1} className="min-w-[72rem]">
                 <div role="row" style={template} className="sticky top-0 z-10 grid items-end border-b border-white/20 bg-ground text-xs text-dim">
                     {columns.map((col) => (
-                        <div key={col.key} role="columnheader" aria-sort={col.key == active.key ? (sorting.down ? "descending" : "ascending") : "none"}>
-                            <button type="button" className={`w-full px-4 py-2 leading-snug hover:text-white ${col.text ? "text-left" : "text-right"} ${col.key == active.key ? "font-semibold text-white" : ""}`} onClick={() => setSorting({ key: col.key, down: col.key == active.key ? !sorting.down : !col.text })}>
+                        <div key={col.key} role="columnheader" aria-sort={col.key == active ? (sorting.down ? "descending" : "ascending") : "none"}>
+                            <button type="button" className={`w-full px-4 py-2 leading-snug hover:text-white ${col.text ? "text-left" : "text-right"} ${col.key == active ? "font-semibold text-white" : ""}`} onClick={() => setSorting({ key: col.key, down: col.key == active ? !sorting.down : !col.text })}>
                                 {col.title}{col.unit && <span className="block text-[11px] font-normal text-dim">{col.unit}</span>}
                             </button>
                         </div>

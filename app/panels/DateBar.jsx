@@ -2,33 +2,40 @@
 
 import React from "react"
 import Icon from "./icons"
-import { addDays, daysBetween, toTime } from "../lib/dates"
+import { FIRST_DAY, hourName, addDays, daysBetween, toTime } from "../lib/dates"
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-const FIRST_DAY = "2010-01-01"
-const FEW = 100  // before 2014 only a handful of monitors reported, too few to tint a day by
+const FIRST_MONTH = FIRST_DAY.slice(0, 7)
+const FIRST_YEAR = Number(FIRST_DAY.slice(0, 4))
+const MIN_MONITORS = 100  // before 2014 only a handful of monitors reported, too few to tint a day by
 const STEP_MS = 900
 // Share of monitors at 35.5 µg/m³ or more, and the tint it gives a day
 const TINTS = [[0.15, "#f58a45", "#14191d"], [0.07, "#bd5f27"], [0.03, "#84482a"], [0.01, "#543a2d"]]
 
-const hourName = (hour) => `${hour % 12 || 12} ${hour < 12 ? "am" : "pm"}`
 const pad = (number) => String(number).padStart(2, "0")
 const dayName = (date, options) => new Date(toTime(date)).toLocaleDateString("en-US", { timeZone: "UTC", ...options })
 
 function shareOn(timeline, date) {
     const i = daysBetween(timeline.first ?? FIRST_DAY, date)
     const monitors = timeline.monitors?.[i] ?? 0
-    return monitors >= FEW ? timeline.unhealthy[i] / monitors : null
+    return monitors >= MIN_MONITORS ? timeline.unhealthy[i] / monitors : null
 }
 
 function smokiest(timeline, year) {
     const first = `${year}-01-01`
-    return Array.from({ length: daysBetween(first, `${year + 1}-01-01`) }, (_, i) => addDays(first, i))
+    const candidates = Array.from({ length: daysBetween(first, `${year + 1}-01-01`) }, (_, i) => addDays(first, i))
         .map((date) => ({ date, share: shareOn(timeline, date) }))
         .filter(({ share }) => share >= 0.03)
         .sort((a, b) => b.share - a.share)
-        // A long event would otherwise fill the list with neighbouring days
-        .reduce((kept, day) => kept.length < 4 && kept.every((other) => Math.abs(daysBetween(other.date, day.date)) > 6) ? [...kept, day] : kept, [])
+
+    // A long event would otherwise fill the list with neighbouring days.
+    const peaks = []
+    for (const day of candidates) {
+        if (peaks.some((other) => Math.abs(daysBetween(other.date, day.date)) < 7)) continue
+        peaks.push(day)
+        if (peaks.length == 4) break
+    }
+    return peaks
 }
 
 function Calendar({ timeline, date, onPick }) {
@@ -40,18 +47,19 @@ function Calendar({ timeline, date, onPick }) {
     const lead = new Date(toTime(first)).getUTCDay()
     const days = Array.from({ length: daysBetween(first, `${next}-01`) }, (_, i) => addDays(first, i))
     const lastMonth = timeline.latest.slice(0, 7)
-    const go = (name) => setMonth(name > lastMonth ? lastMonth : name < "2010-01" ? "2010-01" : name)
+    const years = Array.from({ length: Number(lastMonth.slice(0, 4)) - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i)
+    const go = (name) => setMonth(name > lastMonth ? lastMonth : name < FIRST_MONTH ? FIRST_MONTH : name)
     const peaks = React.useMemo(() => smokiest(timeline, year), [timeline, year])
 
     return (
         <div className="panel absolute bottom-full left-1/2 mb-2 w-[19rem] max-w-[calc(100vw-1rem)] -translate-x-1/2 p-3" role="dialog" aria-label="Choose a day">
             <div className="flex items-center gap-1">
-                <button type="button" className="icon-button" aria-label="Previous month" disabled={month <= "2010-01"} onClick={() => go(previous)}><Icon name="left" className="size-4" /></button>
+                <button type="button" className="icon-button" aria-label="Previous month" disabled={month <= FIRST_MONTH} onClick={() => go(previous)}><Icon name="left" className="size-4" /></button>
                 <select aria-label="Month" className="select flex-1" value={number} onChange={(e) => go(`${year}-${pad(e.target.value)}`)}>
                     {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
                 </select>
                 <select aria-label="Year" className="select" value={year} onChange={(e) => go(`${e.target.value}-${pad(number)}`)}>
-                    {Array.from({ length: Number(timeline.latest.slice(0, 4)) - 2009 }, (_, i) => 2010 + i).map((name) => <option key={name}>{name}</option>)}
+                    {years.map((name) => <option key={name}>{name}</option>)}
                 </select>
                 <button type="button" className="icon-button" aria-label="Next month" disabled={month >= lastMonth} onClick={() => go(next)}><Icon name="right" className="size-4" /></button>
             </div>
@@ -102,10 +110,16 @@ export default function DateBar({ timeline, date, hour, loading, onDate, onHour 
 
     React.useEffect(() => {
         if (!open) return
-        const close = (e) => { if (e.key == "Escape" || (e.type == "pointerdown" && !box.current.contains(e.target))) setOpen(false) }
+        const close = (event) => {
+            const outside = event.type == "pointerdown" && !box.current.contains(event.target)
+            if (outside || event.key == "Escape") setOpen(false)
+        }
         window.addEventListener("keydown", close)
         window.addEventListener("pointerdown", close)
-        return () => { window.removeEventListener("keydown", close); window.removeEventListener("pointerdown", close) }
+        return () => {
+            window.removeEventListener("keydown", close)
+            window.removeEventListener("pointerdown", close)
+        }
     }, [open])
 
     if (!timeline || !date) return null

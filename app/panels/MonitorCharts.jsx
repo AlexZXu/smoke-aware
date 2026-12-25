@@ -8,29 +8,33 @@ import Chart from "../charts/Chart"
 import Years from "../charts/Years"
 import { DAY, HOUR, cut, fetchWeather, inWindow, timesFrom, windowAround } from "../charts/data"
 import { LINE, NORMAL, SMOKE_DAY, barsOf, cellColor, topOf } from "../charts/look"
-import { compass } from "../map/scales"
+import { FIELDS, compass, formatNumber } from "../map/scales"
+import { fetcher } from "../lib/fetcher"
 import { RANGES } from "../lib/view"
-import { addDays, daysBetween, shortDate, toTime } from "../lib/dates"
+import { addDays, daysBetween, hourName, shortDate, toTime } from "../lib/dates"
 
 const WEEK = 7, YEAR = 365
 const SYNC = "monitor-charts"
 // `fit` leaves zero off the axis where it has no meaning
 const WEATHER = {
-    wind: { label: "Wind", unit: "m/s", decimals: 1 },
-    temp: { label: "Temperature", unit: "°C", decimals: 1, fit: true },
-    humidity: { label: "Humidity", unit: "%", decimals: 0, high: 100 },
-    mixing: { label: "Mixing height", unit: "m", decimals: 0 },
+    wind: FIELDS.wind,
+    temp: { ...FIELDS.temp, fit: true },
+    humidity: { ...FIELDS.humidity, high: 100 },
+    mixing: FIELDS.mixing,
 }
 const AROUND = {
-    fires_500km: { label: "Fires within 500 km", decimals: 0 },
-    fires_upwind: { label: "Fires upwind", decimals: 0 },
-    fire_km: { label: "Nearest fire", unit: "km", decimals: 0, most: 1000 },
+    fires_500km: FIELDS.fires_500km,
+    fires_upwind: FIELDS.fires_upwind,
+    fire_km: FIELDS.fire_km,
     ...WEATHER,
-    chance: { label: "Smoke chance", unit: "%", decimals: 0, high: 100 },
+    chance: { ...FIELDS.chance, high: 100 },
 }
 
-const show = (value, { unit, decimals, most }) => value == null ? "–" : value >= most ? `${most.toLocaleString("en-US")}+ ${unit}` : `${value.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).replace("-", "−")}${unit ? (unit == "%" ? "%" : ` ${unit}`) : ""}`
-const hourName = (hour) => `${hour % 12 || 12} ${hour < 12 ? "am" : "pm"}`
+function show(value, field) {
+    const text = formatNumber(value, field)
+    if (value == null || !field.unit) return text
+    return field.unit == "%" ? `${text}%` : `${text} ${field.unit}`
+}
 
 function scaleOf(values, { high, fit }) {
     const known = values.filter((value) => value != null)
@@ -49,7 +53,12 @@ function Key({ color, line, dash, children }) {
 }
 
 // The chart under PM2.5. Its heading picks what it shows.
-function Side({ field, values, times, step, at, extra, missing, selected, choices, choice, onChoice, onPick }) {
+function Side({ shown, at, missing, selected, choice, onChoice, onPick }) {
+    const { times, step, columns } = shown
+    const choices = step == HOUR ? WEATHER : AROUND
+    const field = choices[choice]
+    const values = columns[choice]
+    const direction = choice == "wind" && at != null && at < columns.pm25.length ? columns.wind_dir?.[at] : null
     const lines = React.useMemo(() => [{ values, color: LINE }], [values])
     const scale = React.useMemo(() => scaleOf(values, field), [values, field])
     return (
@@ -58,7 +67,11 @@ function Side({ field, values, times, step, at, extra, missing, selected, choice
                 <select aria-label="Second chart" className="-ml-1 h-6 rounded-sm bg-transparent px-0.5 font-medium text-white hover:bg-white/10 [field-sizing:content] [&>option]:bg-ground" value={choice} onChange={(e) => onChoice(e.target.value)}>
                     {Object.entries(choices).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
                 </select>
-                {at != null && <span className="font-semibold tabular-nums">{show(values[at], field)}{extra}</span>}
+                {at != null && (
+                    <span className="font-semibold tabular-nums">
+                        {show(values[at], field)}{direction != null && ` ${compass(direction)}`}
+                    </span>
+                )}
             </div>
             <div className="relative min-h-0 flex-1">
                 {missing && <p className="absolute inset-0 flex items-center justify-center text-xs text-dim">Not available</p>}
@@ -68,8 +81,58 @@ function Side({ field, values, times, step, at, extra, missing, selected, choice
     )
 }
 
+// A day uses the same week of readings and weather as the week view.
+function hourlySeries(week, weather, history, weekStart, day) {
+    if (!week) return null
+    const first = day ?? weekStart
+    const skip = daysBetween(weekStart, first) * 24
+    const count = day ? 24 : WEEK * 24
+    const part = (values) => values.slice(skip, skip + count)
+    const normals = history ? cut(history, first, count / 24).normal : null
+    const columns = {
+        pm25: part(week.pm25),
+        normal: Array.from({ length: count }, (_, i) => normals?.[Math.floor(i / 24)] ?? null),
+    }
+    if (week.utc_offset != null) {
+        // Reserve space for weather while it loads.
+        for (const key of [...Object.keys(WEATHER), "wind_dir"]) {
+            columns[key] = weather ? part(weather[key]) : Array(count).fill(null)
+        }
+    }
+    return { first, step: HOUR, times: timesFrom(first, count, HOUR), columns }
+}
+
+function dailySeries(history, yearStart) {
+    if (!history) return null
+    const first = yearStart ?? history.first
+    const columns = yearStart ? cut(history, first, YEAR) : history.columns
+    const chance = columns.chance.map((value) => value == null ? null : value * 100)
+    return { first, step: DAY, times: timesFrom(first, columns.pm25.length, DAY), columns: { ...columns, chance } }
+}
+
+function mainChart({ pm25, normal, predicted, smoke_day }, range) {
+    // Over many years both lines would only cover the bars.
+    const forecast = range != "all" && predicted?.some((value) => value != null)
+    const lines = []
+    if (range != "all") lines.push({ values: normal, color: NORMAL, dash: [4, 3], width: 1.25 })
+    if (forecast) lines.push({ values: predicted, color: LINE, width: 1.25 })
+    return {
+        bars: barsOf(pm25), forecast, lines,
+        high: topOf(pm25, ...lines.map((line) => line.values)),
+        empty: pm25.every((value) => value == null),
+        flags: smoke_day?.some((value) => value == 1) ? smoke_day.map((value) => value == 1 ? SMOKE_DAY : null) : undefined,
+        colors: smoke_day ? pm25.map(cellColor) : null,
+    }
+}
+
+function selection(range, date, hour) {
+    const start = toTime(date) / 1000
+    if (hour != null && (range == "day" || range == "week")) return [start + hour * HOUR, HOUR]
+    if (range != "day") return [start, DAY]
+}
+
 // The charts of one monitor. `onHover` hands the panel the reading under the pointer, or null.
-export default function MonitorCharts({ id, range, date, hour, latest, history, historyLoading, fetcher, onView, onHover }) {
+export default function MonitorCharts({ id, range, date, hour, latest, history, historyLoading, onView, onHover }) {
     const [at, setAt] = React.useState(null)  // the hour or day under the pointer
     const [table, setTable] = React.useState(false)
     const [around, setAround] = React.useState("fires_500km")
@@ -85,90 +148,63 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
     if (next.week != spans.week || next.year != spans.year) setSpans(next)
 
     const { data: week, error } = useSWR(hourly ? `/api/hours/${id}?first=${next.week}` : null, fetcher, { revalidateOnFocus: false })
-    const { data: weekWeather, error: weatherError } = useSWR(week?.utc_offset != null ? ["weather", next.week, WEEK * 24, week.latitude, week.longitude, week.utc_offset] : null, fetchWeather, { revalidateOnFocus: false, shouldRetryOnError: false })
+    const weatherKey = week?.utc_offset != null ? ["weather", next.week, WEEK * 24, week.latitude, week.longitude, week.utc_offset] : null
+    const { data: weekWeather, error: weatherError } = useSWR(weatherKey, fetchWeather, { revalidateOnFocus: false, shouldRetryOnError: false })
 
-    // Everything drawn: `first` day, `step` between values, and a list of values per column
+    const day = range == "day" ? date : null
     const shown = React.useMemo(() => {
-        if (hourly) {
-            if (!week) return null
-            const skip = range == "day" ? daysBetween(next.week, date) * 24 : 0
-            const count = range == "day" ? 24 : WEEK * 24
-            const part = (values) => values.slice(skip, skip + count)
-            const first = range == "day" ? date : next.week
-            const normals = history ? cut(history, first, count / 24).normal : null
-            return {
-                first, step: HOUR, times: timesFrom(first, count, HOUR),
-                columns: {
-                    pm25: part(week.pm25), normal: Array.from({ length: count }, (_, i) => normals?.[Math.floor(i / 24)] ?? null),
-                    // The weather charts hold their place while it loads
-                    ...(week.utc_offset != null ? Object.fromEntries([...Object.keys(WEATHER), "wind_dir"].map((key) => [key, weekWeather ? part(weekWeather[key]) : Array(count).fill(null)])) : {}),
-                },
-            }
-        }
-        if (!history) return null
-        const first = range == "year" ? next.year : history.first
-        const columns = range == "year" ? cut(history, first, YEAR) : history.columns
-        return { first, step: DAY, times: timesFrom(first, columns.pm25.length, DAY), columns: { ...columns, chance: columns.chance.map((value) => value == null ? null : value * 100) } }
-    }, [hourly, range, week, weekWeather, history, next.week, next.year, hourly && range == "day" ? date : null])
+        if (hourly) return hourlySeries(week, weekWeather, history, next.week, day)
+        return dailySeries(history, range == "year" ? next.year : null)
+    }, [hourly, range, week, weekWeather, history, next.week, next.year, day])
+    const main = React.useMemo(() => shown && mainChart(shown.columns, range), [shown, range])
 
-    const main = React.useMemo(() => {
-        if (!shown) return null
-        const { pm25, normal, predicted, smoke_day } = shown.columns
-        // Over many years both lines would only cover the bars
-        const forecast = range != "all" && predicted?.some((value) => value != null)
-        return {
-            bars: barsOf(pm25), forecast, empty: pm25.every((value) => value == null),
-            flags: smoke_day?.some((value) => value == 1) ? smoke_day.map((value) => value == 1 ? SMOKE_DAY : null) : undefined,
-            lines: [...(range == "all" ? [] : [{ values: normal, color: NORMAL, dash: [4, 3], width: 1.25 }]), ...(forecast ? [{ values: predicted, color: LINE, width: 1.25 }] : [])],
-            high: topOf(pm25, range == "all" ? [] : normal, forecast ? predicted : []),
-            colors: smoke_day ? pm25.map(cellColor) : null,
-        }
-    }, [shown])
-
-    const dayAt = (i) => shown.step == HOUR ? addDays(shown.first, Math.floor(i / 24)) : addDays(shown.first, i)
-    const pick = (i) => onView({ date: dayAt(i) == latest ? null : dayAt(i), ...(hourly ? { hour: i % 24 } : {}) })
-    // The charts are redrawn when a prop changes, so they get one function that never does
-    const latestPick = React.useRef()
-    latestPick.current = pick
-    const onPick = React.useCallback((i) => latestPick.current(i), [])
-    const latestHover = React.useRef()
-    latestHover.current = (i) => {
+    const dayAt = React.useCallback((i) => addDays(shown.first, hourly ? Math.floor(i / 24) : i), [shown, hourly])
+    const onPick = React.useCallback((i) => {
+        const picked = dayAt(i)
+        onView({ date: picked == latest ? null : picked, ...(hourly ? { hour: i % 24 } : {}) })
+    }, [dayAt, hourly, latest, onView])
+    const onPoint = React.useCallback((i) => {
         setAt(i)
-        onHover(i == null || !shown ? null : { value: shown.columns.pm25[i], label: `${shortDate(dayAt(i))}${hourly ? `, ${hourName(i % 24)}` : ""}` })
-    }
-    const onPoint = React.useCallback((i) => latestHover.current(i), [])
+        if (i == null || !shown) return onHover(null)
+        const label = shortDate(dayAt(i)) + (hourly ? `, ${hourName(i % 24)}` : "")
+        onHover({ value: shown.columns.pm25[i], label })
+    }, [dayAt, hourly, onHover, shown])
 
-    const start = toTime(date) / 1000
-    const selected = range == "day" ? (hour == null ? undefined : [start + hour * HOUR, HOUR]) : range == "week" && hour != null ? [start + hour * HOUR, HOUR] : [start, DAY]
-    const values = at != null && shown?.columns.pm25.length > at ? Object.fromEntries(Object.entries(shown.columns).map(([key, list]) => [key, list[at]])) : null
-    const choices = hourly ? WEATHER : AROUND
+    const selected = selection(range, date, hour)
     const second = hourly ? weather : around
-    const failed = error != null
     const noHistory = !historyLoading && !history
+    const message = error != null ? "Could not load the readings."
+        : noHistory && !hourly ? "This monitor has no daily history."
+        : main?.empty ? "No readings in this period."
+        : null
 
     return (
         <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex items-center justify-between border-t border-white/[0.12] py-1 pl-2 pr-1.5">
                 <div role="group" aria-label="Range" className="flex">
                     {Object.entries(RANGES).map(([key, label]) => (
-                        <button key={key} type="button" aria-pressed={key == range} disabled={noHistory && key != "day" && key != "week"} className="h-8 whitespace-nowrap rounded-sm px-2.5 text-[13px] text-white/80 hover:bg-white/10 disabled:opacity-40 aria-pressed:bg-white/[0.16] aria-pressed:font-semibold aria-pressed:text-white" onClick={() => onView({ charts: key })}>{label}</button>
+                        <button
+                            key={key} type="button" aria-pressed={key == range} disabled={noHistory && key != "day" && key != "week"}
+                            className="h-8 whitespace-nowrap rounded-sm px-2.5 text-[13px] text-white/80 hover:bg-white/10 disabled:opacity-40 aria-pressed:bg-white/[0.16] aria-pressed:font-semibold aria-pressed:text-white"
+                            onClick={() => onView({ charts: key })}
+                        >{label}</button>
                     ))}
                 </div>
                 <button type="button" className="icon-button aria-pressed:bg-white/[0.16]" aria-label="Show as a table" aria-pressed={table} onClick={() => setTable(!table)}><Icon name="table" className="size-4" /></button>
             </div>
 
-            {failed || (noHistory && !hourly) || main?.empty ? <p className="p-4">{failed ? "Could not load the readings." : noHistory && !hourly ? "This monitor has no daily history." : "No readings in this period."}</p>
+            {message ? <p className="p-4">{message}</p>
                 : !shown ? <p className="p-4 text-dim">Loading</p>
                 : table ? <RecordTable first={shown.first} columns={shown.columns} hourly={hourly} date={date} hour={hour} onPick={onPick} />
                 : (
                     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-2 pt-1">
                         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                             <div className="flex h-6 items-center justify-between text-xs">
-                                <h3 className="font-medium">PM2.5</h3>
+                                <h3 className="font-medium">{FIELDS.pm25.label}</h3>
                                 {range != "years" && (
                                     <span className="flex gap-4 text-dim">
-                                        {range != "all" && <Key line dash color={NORMAL}>Normal</Key>}
-                                        {main.forecast && <Key line color={LINE}>Forecast</Key>}
+                                        {range != "all" && <Key line dash color={NORMAL}>{FIELDS.normal.label}</Key>}
+                                        {main.forecast && <Key line color={LINE}>{FIELDS.predicted.label}</Key>}
                                         {main.flags && <Key color={SMOKE_DAY}>Smoke day</Key>}
                                     </span>
                                 )}
@@ -176,14 +212,16 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
                             <div className="min-h-0 flex-1">
                                 {range == "years"
                                     ? <Years first={shown.first} colors={main.colors} date={date} onHover={onPoint} onPick={onPick} />
-                                    : <Chart times={shown.times} step={shown.step} bars={main.bars} lines={main.lines} flags={main.flags} high={main.high} selected={selected} sync={SYNC} name="PM2.5" onHover={onPoint} onPick={onPick} />}
+                                    : <Chart
+                                        times={shown.times} step={shown.step} bars={main.bars} lines={main.lines} flags={main.flags} high={main.high}
+                                        selected={selected} sync={SYNC} name={FIELDS.pm25.label} onHover={onPoint} onPick={onPick}
+                                    />}
                             </div>
                         </div>
                         {range != "years" && shown.columns[second] && (
                             <Side
-                                field={choices[second]} values={shown.columns[second]} times={shown.times} step={shown.step} at={at} selected={selected} onPick={onPick}
-                                extra={second == "wind" && values?.wind_dir != null ? ` ${compass(values.wind_dir)}` : ""} missing={hourly && weatherError != null}
-                                choices={choices} choice={second} onChoice={hourly ? setWeather : setAround}
+                                shown={shown} at={at} selected={selected} onPick={onPick} missing={hourly && weatherError != null}
+                                choice={second} onChoice={hourly ? setWeather : setAround}
                             />
                         )}
                     </div>

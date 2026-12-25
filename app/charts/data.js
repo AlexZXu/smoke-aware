@@ -1,4 +1,4 @@
-import { addDays, daysBetween, toDate, toTime } from "../lib/dates"
+import { addDays, daysBetween, toDate, toTime } from "../lib/dates.js"
 
 export const HOUR = 3600, DAY = 86400  // seconds, the unit of every chart's x axis
 const WEATHER = { wind: "wind_speed_10m", wind_dir: "wind_direction_10m", temp: "temperature_2m", humidity: "relative_humidity_2m", mixing: "boundary_layer_height" }

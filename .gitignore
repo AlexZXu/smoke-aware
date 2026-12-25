@@ -48,10 +48,8 @@ __pycache__/
 
 # progress notes, screenshots and code snapshots per phase
 /progress/
-
-/app/lib/sample_data_txt
-
 PLAN.md
 STATUS.md
+
 /app/lib/sample_data_txt
 /app/lib/sample_data_json

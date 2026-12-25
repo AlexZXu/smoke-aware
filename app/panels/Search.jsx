@@ -3,11 +3,12 @@
 import React from "react"
 import useSWR from "swr"
 import Icon from "./icons"
-import { findPlaces, plain } from "../lib/places"
+import { fetcher } from "../lib/fetcher"
+import { findMonitors, findPlaces } from "../lib/places"
 
-const MOST = { monitors: 5, places: 4 }
+const MOST = { monitors: 5, places: 4, monitorsOnly: 8 }
 const WAIT_MS = 250
-const fetcher = (url) => fetch(url).then((res) => res.ok ? res.json() : [])
+const loadMonitors = (url) => fetcher(url, { fallback: [] })
 
 // Finds monitors by name, and unless `only` says otherwise, cities and ZIPs too
 export default function Search({ only, onPick, onPlace }) {
@@ -17,7 +18,7 @@ export default function Search({ only, onPick, onPlace }) {
     const [at, setAt] = React.useState(0)
     const [locating, setLocating] = React.useState("")
     const list = React.useId()
-    const { data } = useSWR(open ? "/api/monitors" : null, fetcher, { revalidateOnFocus: false })
+    const { data } = useSWR(open ? "/api/monitors" : null, loadMonitors, { revalidateOnFocus: false })
     const asking = !only && settled.length > 1
     const { data: places, error, isLoading } = useSWR(asking ? ["places", settled] : null, ([, name]) => findPlaces(name), { revalidateOnFocus: false, shouldRetryOnError: false })
 
@@ -26,23 +27,16 @@ export default function Search({ only, onPick, onPlace }) {
         return () => clearTimeout(timer)
     }, [text])
 
-    const found = React.useMemo(() => {
-        const words = plain(text).split(/[\s,]+/).filter(Boolean)
-        if (!words.length) return []
-        const starts = (monitor) => plain(monitor.name).startsWith(words[0])
-        return (data ?? [])
-            .filter((monitor) => { const full = plain(`${monitor.name} ${monitor.state}`); return words.every((word) => full.includes(word)) })
-            // Monitors still running first, then names that start with what was typed
-            .sort((a, b) => (b.last.slice(0, 7)).localeCompare(a.last.slice(0, 7)) || starts(b) - starts(a) || a.name.localeCompare(b.name))
-            .slice(0, only ? 8 : MOST.monitors)
-    }, [data, text, only])
+    const found = React.useMemo(() => findMonitors(data ?? [], text, only ? MOST.monitorsOnly : MOST.monitors), [data, text, only])
+    const current = settled == text.trim()
+    const cities = current && asking ? places ?? [] : []
+    const waiting = !data || (!only && (!current || isLoading))
 
-    // Monitors first: they are known at once, so nothing moves when the places arrive
+    // Monitors first so the active option stays put when the places arrive.
     const items = [
         ...found.map((monitor) => ({ key: monitor.id, group: "Monitors", label: `${monitor.name}, ${monitor.state}`, monitor })),
-        ...(settled == text.trim() && asking ? places ?? [] : []).slice(0, MOST.places).map((place) => ({ key: place.name, group: "Places", label: place.name, place })),
+        ...cities.slice(0, MOST.places).map((place) => ({ key: place.name, group: "Places", label: place.name, place })),
     ]
-    const waiting = !data || (!only && (settled != text.trim() || isLoading))
 
     const pick = (item) => {
         if (!item) return
@@ -60,19 +54,40 @@ export default function Search({ only, onPick, onPlace }) {
         )
     }
 
+    function onBlur(event) {
+        if (event.currentTarget.contains(event.relatedTarget)) return
+        setOpen(false)
+        setLocating("")
+    }
+
+    function onChange(event) {
+        setText(event.target.value)
+        setAt(0)
+        setOpen(true)
+        setLocating("")
+    }
+
+    function onKeyDown(event) {
+        const { key } = event
+        if (key == "ArrowDown" || key == "ArrowUp") {
+            event.preventDefault()
+            setAt(key == "ArrowDown" ? Math.min(at + 1, items.length - 1) : Math.max(at - 1, 0))
+        }
+        if (key == "Enter") pick(items[at])
+        if (key == "Escape") setOpen(false)
+    }
+
     return (
-        <div className="relative w-full" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && (setOpen(false), setLocating(""))}>
+        <div className="relative w-full" onBlur={onBlur}>
             <Icon name="search" className="pointer-events-none absolute left-3 top-2.5 size-4 text-dim" />
             <input
-                type="search" className={`h-9 w-full rounded-md bg-transparent pl-9 text-sm placeholder:text-dim ${only ? "pr-3" : "pr-10"}`} placeholder={only ? "Find a monitor" : "City, ZIP or monitor"} aria-label={only ? "Find a monitor" : "Search for a city, ZIP or monitor"}
-                role="combobox" aria-expanded={open && items.length > 0} aria-controls={list} aria-activedescendant={open && items[at] ? `${list}-${at}` : undefined}
-                value={text} onFocus={() => setOpen(true)} onChange={(e) => { setText(e.target.value); setAt(0); setOpen(true); setLocating("") }}
-                onKeyDown={(e) => {
-                    if (e.key == "ArrowDown") { e.preventDefault(); setAt(Math.min(at + 1, items.length - 1)) }
-                    if (e.key == "ArrowUp") { e.preventDefault(); setAt(Math.max(at - 1, 0)) }
-                    if (e.key == "Enter") pick(items[at])
-                    if (e.key == "Escape") setOpen(false)
-                }}
+                type="search" role="combobox"
+                className={`h-9 w-full rounded-md bg-transparent pl-9 text-sm placeholder:text-dim ${only ? "pr-3" : "pr-10"}`}
+                placeholder={only ? "Find a monitor" : "City, ZIP or monitor"}
+                aria-label={only ? "Find a monitor" : "Search for a city, ZIP or monitor"}
+                aria-expanded={open && items.length > 0} aria-controls={list}
+                aria-activedescendant={open && items[at] ? `${list}-${at}` : undefined}
+                value={text} onFocus={() => setOpen(true)} onChange={onChange} onKeyDown={onKeyDown}
             />
             {!only && text == "" && <button type="button" className="icon-button absolute right-0 top-0 text-dim hover:text-white" aria-label="Use my location" title="Use my location" onClick={locate}><Icon name="locate" className="size-4" /></button>}
             {locating && <p role="status" className="panel panel-solid absolute inset-x-0 top-full z-20 mt-1 px-3 py-2 text-[13px]">{locating}</p>}

@@ -11,7 +11,24 @@ const REGIONS = {
 }
 const AIR = { us_aqi: "us_aqi", pm25: "pm2_5", pm10: "pm10", ozone: "ozone", no2: "nitrogen_dioxide", so2: "sulphur_dioxide", co: "carbon_monoxide" }
 
-export const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "")
+const plain = (text) => text.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "")
+
+// Most recent month first, then names starting with the first search term.
+export function findMonitors(monitors, text, limit) {
+    const words = plain(text).split(/[\s,]+/).filter(Boolean)
+    if (!words.length) return []
+
+    const starts = (monitor) => plain(monitor.name).startsWith(words[0])
+    const matches = monitors.filter(({ name, state }) => {
+        const full = plain(`${name} ${state}`)
+        return words.every((word) => full.includes(word))
+    })
+    return matches.sort((a, b) =>
+        b.last.slice(0, 7).localeCompare(a.last.slice(0, 7)) ||
+        starts(b) - starts(a) ||
+        a.name.localeCompare(b.name)
+    ).slice(0, limit)
+}
 
 // "Ashland, OR", "ashland or" and "Ashland, Oregon" all mean the same. The search service only knows names.
 function split(text) {

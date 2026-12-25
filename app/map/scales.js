@@ -35,11 +35,34 @@ export const METRICS = {
     },
 }
 
+// Charts and tables also show fields that aren't map layers. Tables use shorter headings.
+export const FIELDS = {
+    ...METRICS,
+    max: { ...METRICS.pm25, label: "Peak hour" },
+    normal: { ...METRICS.pm25, label: "Normal" },
+    smoke: { label: "Smoke" },
+    fire_km: { label: "Nearest fire", unit: "km", decimals: 0, limit: 1000 },
+    fires_500km: { label: "Fires within 500 km", short: "Fires in 500 km", decimals: 0 },
+    fires_upwind: { label: "Fires upwind", decimals: 0 },
+    wind: { ...METRICS.wind, label: "Wind" },
+    wind_dir: { label: "Wind from" },
+    temp: { ...METRICS.temp, short: "Temp." },
+}
+
+export function formatNumber(value, { decimals, limit }) {
+    if (value == null) return "–"
+    if (limit != null && value >= limit) return `${limit.toLocaleString("en-US")}+`
+    return value.toLocaleString("en-US", {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+    }).replace("-", "−")
+}
+
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 export const compass = (degrees) => POINTS[Math.round(degrees / 45) % 8]
 
 export const SMOKE = ["None", "Light", "Medium", "Heavy"]
-export const NO_VALUE = "#aab4b8"
+const NO_VALUE = "#aab4b8"
 
 export function stepOf(metric, value) {
     if (value == null) return null
@@ -63,10 +86,10 @@ export function format(metric, value) {
     return (value < 0 ? "−" : signed ? "+" : "") + text
 }
 
-export const FAULT = 1000  // µg/m³. The training table drops daily means above this as instrument faults, and so does the map.
+const FAULT = 1000  // µg/m³. The training table drops daily means above this as instrument faults, and so does the map.
 
 // The PM2.5 a monitor shows: an hour of the day, today's latest hour, or the day's mean
-export function readingOf(monitor, hour, live) {
+function readingOf(monitor, hour, live) {
     if (hour != null) return monitor.hourly?.[hour] ?? null
     if (live) return monitor.hourly?.findLast((value) => value != null) ?? null
     return monitor.mean > FAULT ? null : monitor.mean ?? null

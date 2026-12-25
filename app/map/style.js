@@ -1,3 +1,5 @@
+import { addDays } from "../lib/dates.js"
+
 // Map styles and the order things are drawn in. All sources here need no key except Esri's.
 const GIBS = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best"
 const ARCGIS_KEY = process.env.NEXT_PUBLIC_ARCGIS_KEY
@@ -18,6 +20,19 @@ const SHARP = ARCGIS_KEY
 export function photoTiles(date) {
     const product = date >= "2016-01-01" ? "VIIRS_SNPP_CorrectedReflectance_TrueColor" : "MODIS_Terra_CorrectedReflectance_TrueColor"
     return `${GIBS}/${product}/default/${date}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`
+}
+
+const PHOTO_TRIES = 4
+
+// NASA posts a day's photo some hours after the satellite passes, so step back to the last one there is
+export async function findPhoto([, date]) {
+    for (let back = 0; back < PHOTO_TRIES; back++) {
+        const day = addDays(date, -back)
+        const tile = photoTiles(day).replace("{z}/{y}/{x}", "3/3/2")
+        const res = await fetch(tile).catch(() => null)
+        if (res?.ok) return { date: day, exact: back == 0 }
+    }
+    return { date: null }
 }
 
 // Fainter up close, where one outline can fill the screen

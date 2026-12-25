@@ -4,9 +4,8 @@ import React from "react"
 import Icon from "./icons"
 import Search from "./Search"
 import { everyMonitor, oneMonitor, save } from "../lib/csv"
-import { addDays, daysBetween, isDate } from "../lib/dates"
+import { FIRST_DAY, addDays, daysBetween, isDate } from "../lib/dates"
 
-const FIRST_DAY = "2010-01-01"
 const MOST_DAYS = 366  // of every monitor at once, about 80 MB
 
 export default function DataPanel({ monitor, date, latest, onSelect, onClose }) {
@@ -45,7 +44,7 @@ export default function DataPanel({ monitor, date, latest, onSelect, onClose }) 
             if (rows) save(parts, `smoke-aware-${one ? `${monitor.name.replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase()}-` : ""}${first}${first == last ? "" : `-to-${last}`}${hourly ? "-hourly" : ""}.csv`)
             setMessage(rows ? `${rows.toLocaleString("en-US")} rows saved.` : "No readings in this period.")
         }
-        catch (err) {
+        catch {
             if (controller.signal.aborted) return
             controller.abort()
             setMessage("The download failed. Try again.")
