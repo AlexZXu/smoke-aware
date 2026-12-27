@@ -83,18 +83,17 @@ function Side({ shown, at, missing, selected, choice, onChoice, onPick }) {
 
 // A day uses the same week of readings and weather as the week view.
 function hourlySeries(week, weather, history, weekStart, day) {
-    if (!week) return null
     const first = day ?? weekStart
     const skip = daysBetween(weekStart, first) * 24
     const count = day ? 24 : WEEK * 24
     const part = (values) => values.slice(skip, skip + count)
     const normals = history ? cut(history, first, count / 24).normal : null
     const columns = {
-        pm25: part(week.pm25),
+        pm25: week ? part(week.pm25) : Array(count).fill(null),
         normal: Array.from({ length: count }, (_, i) => normals?.[Math.floor(i / 24)] ?? null),
     }
-    if (week.utc_offset != null) {
-        // Reserve space for weather while it loads.
+    // Reserve space for the readings and weather while they load.
+    if (!week || week.utc_offset != null) {
         for (const key of [...Object.keys(WEATHER), "wind_dir"]) {
             columns[key] = weather ? part(weather[key]) : Array(count).fill(null)
         }
@@ -173,9 +172,11 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
     const selected = selection(range, date, hour)
     const second = hourly ? weather : around
     const noHistory = !historyLoading && !history
+    const waiting = hourly && !week
+    const empty = !waiting && main?.empty
     const message = error != null ? "Could not load the readings."
         : noHistory && !hourly ? "This monitor has no daily history."
-        : main?.empty ? "No readings in this period."
+        : empty && table ? "No readings in this period."
         : null
 
     return (
@@ -185,7 +186,7 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
                     {Object.entries(RANGES).map(([key, label]) => (
                         <button
                             key={key} type="button" aria-pressed={key == range} disabled={noHistory && key != "day" && key != "week"}
-                            className="h-8 whitespace-nowrap rounded-sm px-2.5 text-[13px] text-white/80 hover:bg-white/10 disabled:opacity-40 aria-pressed:bg-white/[0.16] aria-pressed:font-semibold aria-pressed:text-white"
+                            className="h-8 whitespace-nowrap rounded-sm px-2.5 text-[13px] font-medium text-white/80 hover:bg-white/10 disabled:opacity-40 aria-pressed:bg-white/[0.16] aria-pressed:text-white"
                             onClick={() => onView({ charts: key })}
                         >{label}</button>
                     ))}
@@ -194,7 +195,7 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
             </div>
 
             {message ? <p className="p-4">{message}</p>
-                : !shown ? <p className="p-4 text-dim">Loading</p>
+                : !shown || (table && waiting) ? <p className="p-4 text-dim">Loading</p>
                 : table ? <RecordTable first={shown.first} columns={shown.columns} hourly={hourly} date={date} hour={hour} onPick={onPick} />
                 : (
                     <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-2 pt-1">
@@ -209,7 +210,8 @@ export default function MonitorCharts({ id, range, date, hour, latest, history, 
                                     </span>
                                 )}
                             </div>
-                            <div className="min-h-0 flex-1">
+                            <div className="relative min-h-0 flex-1">
+                                {empty && <p className="absolute inset-0 flex items-center justify-center text-xs text-dim">No readings</p>}
                                 {range == "years"
                                     ? <Years first={shown.first} colors={main.colors} date={date} onHover={onPoint} onPick={onPick} />
                                     : <Chart

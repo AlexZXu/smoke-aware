@@ -53,7 +53,7 @@ function useMapData(view) {
 }
 
 function Details({ view, data, charts, onSelect, onView }) {
-    const { date, latest, live, info, selected, history, historyLoading, monitors } = data
+    const { day, date, latest, live, info, selected, history, historyLoading, monitors } = data
     const closePanel = () => onView({ panel: null })
 
     if (view.panel == "about") return <AboutPanel onClose={closePanel} />
@@ -63,7 +63,7 @@ function Details({ view, data, charts, onSelect, onView }) {
     if (view.monitor != null) {
         return (
             <MonitorPanel
-                id={view.monitor} monitor={selected} info={info} date={date} hour={view.hour} live={live} latest={latest}
+                id={view.monitor} monitor={selected} info={info} loading={!day} date={date} hour={view.hour} live={live} latest={latest}
                 history={history} historyLoading={historyLoading} charts={charts} onView={onView}
                 onBack={view.place && (() => onView({ monitor: null }))}
                 onClose={() => onView({ monitor: null, charts: null, place: null })}
@@ -72,7 +72,7 @@ function Details({ view, data, charts, onSelect, onView }) {
     }
     return (
         <PlacePanel
-            place={view.place} monitors={monitors} hour={view.hour} live={live}
+            place={view.place} monitors={monitors} loading={!day} hour={view.hour} live={live}
             onSelect={onSelect} onClose={() => onView({ place: null })}
         />
     )
@@ -142,7 +142,7 @@ export default function App() {
         <main className={`map-page fixed inset-0 overflow-hidden bg-space text-white antialiased ${publicSans.className}`}>
             <Globe
                 monitors={monitors} smoke={day?.smoke} metric={view.metric} base={view.base} photoDate={photo?.date}
-                layers={layers} selected={selected ?? info} place={view.place} padding={layout.padding}
+                layers={layers} selected={selected ?? info} place={view.place} padding={layout.padding} cover={layout.cover}
                 onSelect={onSelect} onHover={setHover}
             />
             <Tooltip hover={hover} monitors={monitors} smoke={day?.smoke} metric={view.metric} />

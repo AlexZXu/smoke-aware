@@ -85,7 +85,7 @@ function monitorFeatures(monitors, metric) {
     }))
 }
 
-export default function Globe({ monitors, smoke, metric, base, photoDate, layers, selected, place, padding, onSelect, onHover }) {
+export default function Globe({ monitors, smoke, metric, base, photoDate, layers, selected, place, padding, cover, onSelect, onHover }) {
     const container = React.useRef(null)
     const mapRef = React.useRef(null)
     const handlers = React.useRef({})
@@ -178,11 +178,18 @@ export default function Globe({ monitors, smoke, metric, base, photoDate, layers
         if (styled) mapRef.current.setFilter("selected", ["==", ["get", "id"], selected?.id ?? ""])
     }, [styled, selected?.id])
 
-    // Keep the part of the globe that matters clear of the panels
+    // Keep the part of the globe that matters clear of the panels that are always there
     const { top, right, bottom, left } = padding
     React.useEffect(() => {
         mapRef.current.easeTo({ padding: { top, right, bottom, left }, duration: 0 })
     }, [top, right, bottom, left])
+
+    // Moves a point to the middle of what the open panel leaves free
+    const moveTo = (center, zoom) => {
+        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        const offset = [(right - cover.right) / 2, (bottom - cover.bottom) / 2]
+        mapRef.current.easeTo({ center, zoom: Math.max(mapRef.current.getZoom(), zoom), offset, duration: still ? 0 : 900 })
+    }
 
     const target = selected && `${selected.longitude},${selected.latitude}`
     React.useEffect(() => {
@@ -191,24 +198,22 @@ export default function Globe({ monitors, smoke, metric, base, photoDate, layers
         const center = target.split(",").map(Number)
         const at = map.project(center)
         const { clientWidth, clientHeight } = map.getContainer()
-        const visible = at.x > left && at.x < clientWidth - right && at.y > top && at.y < clientHeight - bottom
+        const visible = at.x > left && at.x < clientWidth - cover.right && at.y > top && at.y < clientHeight - cover.bottom
         // A monitor clicked on the map is already in view. One picked from a list may not be.
         if (visible && map.getZoom() >= 4) return
-        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        map.easeTo({ center, zoom: Math.max(map.getZoom(), 5.5), duration: still ? 0 : 900 })
+        moveTo(center, 5.5)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [target])
 
     // A place gets a pin and a closer look
     React.useEffect(() => {
         if (!place) return
-        const map = mapRef.current
         const center = [place.longitude, place.latitude]
         const pin = Object.assign(document.createElement("div"), { innerHTML: PIN, title: place.name })
-        const marker = new Marker({ element: pin, anchor: "bottom" }).setLngLat(center).addTo(map)
-        const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        map.easeTo({ center, zoom: Math.max(map.getZoom(), 7), duration: still ? 0 : 900 })
+        const marker = new Marker({ element: pin, anchor: "bottom" }).setLngLat(center).addTo(mapRef.current)
+        moveTo(center, 7)
         return () => marker.remove()
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [place])
 
     // MapLibre sets its own position on the element it is given, so the size comes from the one around it

@@ -9,10 +9,11 @@ const FIRST_MONTH = FIRST_DAY.slice(0, 7)
 const FIRST_YEAR = Number(FIRST_DAY.slice(0, 4))
 const MIN_MONITORS = 100  // before 2014 only a handful of monitors reported, too few to tint a day by
 const STEP_MS = 900
+const CELLS = 42  // six weeks, the most a month can touch, so every month is the same height
 // Share of monitors at 35.5 µg/m³ or more, and the tint it gives a day
 const TINTS = [[0.15, "#f58a45", "#14191d"], [0.07, "#bd5f27"], [0.03, "#84482a"], [0.01, "#543a2d"]]
 
-const TOGGLE = "ml-1 h-9 rounded-sm px-2.5 text-[13px] hover:bg-white/10 aria-pressed:bg-white/[0.16] aria-pressed:font-medium"
+const TOGGLE = "ml-1 h-9 rounded-sm px-2.5 text-[13px] font-medium hover:bg-white/10 aria-pressed:bg-white/[0.16]"
 
 const pad = (number) => String(number).padStart(2, "0")
 const dayName = (date, options) => new Date(toTime(date)).toLocaleDateString("en-US", { timeZone: "UTC", ...options })
@@ -80,15 +81,14 @@ function Calendar({ timeline, date, onPick }) {
                         >{Number(day.slice(8))}</button>
                     )
                 })}
+                {Array.from({ length: CELLS - lead - days.length }, (_, i) => <span key={`after-${i}`} className="h-8" />)}
             </div>
-            {peaks.length > 0 && (
-                <div className="mt-3 border-t border-white/[0.12] pt-2.5">
-                    <h3 className="mb-1 px-1 text-xs font-medium text-dim">Smokiest days of {year}</h3>
-                    <div className="grid grid-cols-4 gap-1">
-                        {peaks.map((day) => <button key={day.date} type="button" className="rounded-sm py-1.5 text-[13px] hover:bg-white/10" onClick={() => onPick(day.date)}>{dayName(day.date, { month: "short", day: "numeric" })}</button>)}
-                    </div>
+            <div className={`mt-3 border-t border-white/[0.12] pt-2.5 ${peaks.length ? "" : "invisible"}`}>
+                <h3 className="mb-1 px-1 text-xs font-medium text-dim">Smokiest days of {year}</h3>
+                <div className="grid min-h-8 grid-cols-4 gap-1">
+                    {peaks.map((day) => <button key={day.date} type="button" className="rounded-sm py-1.5 text-[13px] hover:bg-white/10" onClick={() => onPick(day.date)}>{dayName(day.date, { month: "short", day: "numeric" })}</button>)}
                 </div>
-            )}
+            </div>
         </div>
     )
 }
@@ -125,11 +125,18 @@ export default function DateBar({ timeline, home, date, hour, loading, onDate, o
         }
     }, [open])
 
-    if (!timeline || !date) return null
+    if (!timeline || !date) return <div className="panel h-[46px] w-full" />
     return (
         <section ref={box} aria-label="Date" className="relative z-10 w-full">
             {open && <Calendar timeline={timeline} date={date} onPick={(day) => { onDate(day); setOpen(false) }} />}
             <div className="panel">
+                {/* Above the buttons, because the bar grows upwards and they should stay under the pointer */}
+                {hourly && (
+                    <div className="flex items-center gap-3 border-b border-white/[0.12] px-4 py-2">
+                        <input type="range" min="0" max="23" value={hour} aria-label="Hour" aria-valuetext={hourName(hour)} className="min-w-0 flex-1 accent-white" onChange={(e) => onHour(Number(e.target.value))} />
+                        <span className="w-12 text-right text-[13px] tabular-nums">{hourName(hour)}</span>
+                    </div>
+                )}
                 <div className="flex items-center justify-between p-1">
                     <button type="button" className="icon-button" aria-label={playing ? "Pause" : hourly ? "Play the day" : "Play day by day"} onClick={() => setPlaying(!playing)}><Icon name={playing ? "pause" : "play"} className="size-4" /></button>
                     <button type="button" className="icon-button" aria-label="Previous day" disabled={date <= FIRST_DAY} onClick={() => onDate(addDays(date, -1))}><Icon name="left" className="size-4" /></button>
@@ -141,12 +148,6 @@ export default function DateBar({ timeline, home, date, hour, loading, onDate, o
                     {home < timeline.latest && <button type="button" className={TOGGLE} aria-pressed={latest} onClick={() => onDate(latest ? home : timeline.latest)}>Latest</button>}
                     <button type="button" className={TOGGLE} aria-pressed={hourly} onClick={() => onHour(hourly ? null : 12)}>Hourly</button>
                 </div>
-                {hourly && (
-                    <div className="flex items-center gap-3 border-t border-white/[0.12] px-4 py-2">
-                        <input type="range" min="0" max="23" value={hour} aria-label="Hour" aria-valuetext={hourName(hour)} className="min-w-0 flex-1 accent-white" onChange={(e) => onHour(Number(e.target.value))} />
-                        <span className="w-12 text-right text-[13px] tabular-nums">{hourName(hour)}</span>
-                    </div>
-                )}
             </div>
         </section>
     )

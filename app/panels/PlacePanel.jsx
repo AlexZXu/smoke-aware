@@ -54,7 +54,7 @@ function Ahead({ place }) {
     )
 }
 
-export default function PlacePanel({ place, monitors, hour, live, onSelect, onClose }) {
+export default function PlacePanel({ place, monitors, loading, hour, live, onSelect, onClose }) {
     const near = React.useMemo(() => monitors
         .filter((monitor) => monitor.reading != null)
         .map((monitor) => ({ ...monitor, away: kilometers(place, monitor) }))
@@ -69,32 +69,31 @@ export default function PlacePanel({ place, monitors, hour, live, onSelect, onCl
                 <button type="button" className="icon-button" aria-label="Close" onClick={onClose}><Icon name="close" className="size-4" /></button>
             </div>
             <div className="min-h-0 overflow-auto">
-                {!first && <p className="px-4 pb-4 pt-1">No monitors reported near here on this day.</p>}
-                {first && (
-                    <>
-                        <div className="px-4">
-                            <div className="flex items-baseline gap-1.5">
-                                <span className="text-4xl font-semibold">{format("pm25", first.reading)}</span>
-                                <span className="text-[13px] text-dim">{METRICS.pm25.unit}</span>
-                            </div>
-                            <p className="flex items-center gap-2 pb-3.5 pt-1">
-                                <Dot color={colorOf("pm25", first.reading)} />{stepOf("pm25", first.reading)[2]}
-                                <span className="ml-auto text-xs text-dim">{hour != null ? "Hourly reading" : live ? "Latest hour" : "Daily average"}</span>
-                            </p>
-                        </div>
-                        <section className="border-t border-white/[0.12] pb-1.5 pt-2">
-                            <h3 className="px-4 pb-1 text-[13px] font-semibold">Nearest monitors</h3>
-                            {near.map((monitor) => (
-                                <button key={monitor.id} type="button" className="row" onClick={() => onSelect(monitor.id)}>
-                                    <Dot color={colorOf("pm25", monitor.reading)} />
-                                    <span className="min-w-0 truncate">{monitor.name}</span>
-                                    <span className="ml-auto shrink-0 text-xs text-dim">{Math.max(1, Math.round(monitor.away))} km</span>
-                                    <span className="w-10 shrink-0 text-right font-semibold tabular-nums">{format("pm25", monitor.reading)}</span>
-                                </button>
-                            ))}
-                        </section>
-                    </>
-                )}
+                <div className="px-4">
+                    <div className="flex items-baseline gap-1.5">
+                        <span className="text-4xl font-semibold">{format("pm25", first?.reading)}</span>
+                        <span className="text-[13px] text-dim">{METRICS.pm25.unit}</span>
+                        <span className="ml-auto text-xs text-dim">{hour != null ? "Hourly reading" : live ? "Latest hour" : "Daily average"}</span>
+                    </div>
+                    <p className="flex min-h-[38px] items-center gap-2 pb-3.5 pt-1">
+                        {first && <><Dot color={colorOf("pm25", first.reading)} />{stepOf("pm25", first.reading)[2]}</>}
+                    </p>
+                </div>
+                <section className="border-t border-white/[0.12] pb-1.5 pt-2">
+                    <h3 className="px-4 pb-1 text-[13px] font-semibold">Nearest monitors</h3>
+                    {/* As tall as three rows, however many monitors there are */}
+                    <div className="min-h-[102px] max-[1023px]:min-h-[120px]">
+                        {!first && !loading && <p className="px-4 py-1.5">None reported on this day.</p>}
+                        {near.map((monitor) => (
+                            <button key={monitor.id} type="button" className="row" onClick={() => onSelect(monitor.id)}>
+                                <Dot color={colorOf("pm25", monitor.reading)} />
+                                <span className="min-w-0 truncate">{monitor.name}</span>
+                                <span className="ml-auto shrink-0 text-xs text-dim">{Math.max(1, Math.round(monitor.away))} km</span>
+                                <span className="w-10 shrink-0 text-right font-semibold tabular-nums">{format("pm25", monitor.reading)}</span>
+                            </button>
+                        ))}
+                    </div>
+                </section>
                 {live && <Ahead key={`${place.latitude},${place.longitude}`} place={place} />}
             </div>
         </section>

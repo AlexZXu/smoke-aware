@@ -63,9 +63,10 @@ export default function DataPanel({ monitor, date, latest, onSelect, onClose }) 
                 <div role="group" aria-label="Monitors" className="grid grid-cols-2 divide-x divide-white/20 overflow-hidden rounded-md border border-white/20">
                     {[["All monitors", false], ["One monitor", true]].map(([label, value]) => <button key={label} type="button" aria-pressed={one == value} className="row justify-center !h-8 !px-0" onClick={() => setOne(value)}>{label}</button>)}
                 </div>
-                {one && (monitor
-                    ? <p className="flex items-center justify-between gap-2"><span className="min-w-0 truncate font-medium">{monitor.name}{monitor.state && `, ${monitor.state}`}</span><button type="button" className="rounded-sm px-1.5 py-1 text-dim hover:bg-white/10 hover:text-white" onClick={() => onSelect(null)}>Change</button></p>
-                    : <div className="rounded-md bg-white/[0.09]"><Search only="monitors" onPick={(found) => onSelect(found.id)} /></div>)}
+                {/* Greyed out rather than removed, so the rest does not move */}
+                <fieldset disabled={!one} className="min-w-0 disabled:opacity-40">{monitor
+                    ? <p className="flex h-9 items-center justify-between gap-2"><span className="min-w-0 truncate font-medium">{monitor.name}{monitor.state && `, ${monitor.state}`}</span><button type="button" className="rounded-sm px-1.5 py-1 text-dim hover:bg-white/10 hover:text-white" onClick={() => onSelect(null)}>Change</button></p>
+                    : <div className="rounded-md bg-white/[0.09]"><Search only="monitors" onPick={(found) => onSelect(found.id)} /></div>}</fieldset>
                 <div className="grid grid-cols-2 gap-3">
                     {[["From", first, setFirst], ["To", last, setLast]].map(([label, value, set]) => (
                         <label key={label} className="flex min-w-0 flex-col gap-1.5 text-dim">{label}
@@ -82,7 +83,7 @@ export default function DataPanel({ monitor, date, latest, onSelect, onClose }) 
                             <button type="button" className="rounded-sm px-2 py-1 hover:bg-white/10" onClick={cancel}>Cancel</button>
                         </div>
                     )}
-                {(hint || message) && <p role="status">{hint || message}</p>}
+                <p role="status" className="min-h-5">{hint || message}</p>
             </div>
         </section>
     )

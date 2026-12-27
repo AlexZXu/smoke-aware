@@ -2,17 +2,17 @@ import React from "react"
 import Icon from "../panels/icons"
 import { METRICS, SMOKE, format, stepOf } from "./scales"
 
-function useWide() {
-    const [wide, setWide] = React.useState(true)
-    React.useEffect(() => {
-        const query = window.matchMedia("(min-width: 1024px)")
-        const update = () => setWide(query.matches)
-        update()
-        query.addEventListener("change", update)
-        return () => query.removeEventListener("change", update)
-    }, [])
-    return wide
+const WIDE = "(min-width: 1024px)"
+const PANEL = 300  // px, the width of every panel on the right except the charts
+
+function onWide(update) {
+    const query = window.matchMedia(WIDE)
+    query.addEventListener("change", update)
+    return () => query.removeEventListener("change", update)
 }
+
+// Known on the first draw, so a phone never shows the desktop layout for a moment
+const useWide = () => React.useSyncExternalStore(onWide, () => window.matchMedia(WIDE).matches, () => true)
 
 export function Tooltip({ hover, monitors, smoke, metric }) {
     if (!hover) return null
@@ -49,15 +49,17 @@ export function Tooltip({ hover, monitors, smoke, metric }) {
 }
 
 // The map and its overlays must agree on how much space the panels take up.
+// `padding` never depends on what is open, so the map stays still. `cover` is what is hidden right now.
 export function useMapLayout(view, latest) {
     const wide = useWide()
     const charts = view.monitor != null && !view.panel && latest ? view.charts : null
     const open = view.monitor != null || view.place != null || view.panel != null
-    const width = charts ? Math.round(Math.min(460, Math.max(380, window.innerWidth * 0.32))) : view.panel ? 320 : 284
+    const width = charts ? Math.round(Math.min(460, Math.max(380, window.innerWidth * 0.32))) : PANEL
     const padding = wide
-        ? { top: 0, left: 280, right: width + 16, bottom: 40 }
-        : { top: 64, left: 0, right: 0, bottom: open ? 380 : 90 }
-    return { wide, charts, open, width, padding }
+        ? { top: 0, left: 280, right: PANEL + 16, bottom: 40 }
+        : { top: 64, left: 0, right: 0, bottom: 90 }
+    const cover = wide ? { ...padding, right: width + 16 } : { ...padding, bottom: open ? 380 : 90 }
+    return { wide, charts, open, width, padding, cover }
 }
 
 const TABS = [["data", "Download data", "download"], ["about", "About", "info"]]
@@ -75,7 +77,8 @@ export function PanelTabs({ panel, onPanel }) {
 
 export function DesktopLayout({ layout, search, layers, tabs, list, details, dateBar }) {
     const { width, charts, open } = layout
-    const size = { width, maxHeight: "calc(100% - 80px)", height: charts ? 820 : open ? "auto" : 527 }
+    const room = "calc(100% - 80px)"
+    const size = { width, minHeight: `min(527px, ${room})`, maxHeight: room, height: charts ? 820 : open ? "auto" : 527 }
     return (
         <>
             <div className="panel absolute left-4 top-4 z-10 flex max-h-[calc(100%-32px)] w-64 flex-col">
@@ -89,7 +92,8 @@ export function DesktopLayout({ layout, search, layers, tabs, list, details, dat
             <div className="panel absolute right-4 top-4 flex flex-col" style={size}>
                 {open ? details : list}
             </div>
-            <div className="pointer-events-none absolute bottom-4 left-[288px] z-10 flex justify-center" style={{ right: width + 32 }}>
+            {/* On a narrow window the space the charts need is kept free all the time, so the bar never moves */}
+            <div className="pointer-events-none absolute bottom-4 left-[288px] right-[332px] z-10 flex justify-center max-[1180px]:right-[412px]">
                 <div className="pointer-events-auto w-[400px] max-w-full">{dateBar}</div>
             </div>
         </>
@@ -98,7 +102,7 @@ export function DesktopLayout({ layout, search, layers, tabs, list, details, dat
 
 export function PhoneLayout({ layout, search, layers, tabs, list, details, dateBar, panel, sheet, setSheet }) {
     const toggle = (name) => setSheet(sheet == name ? null : name)
-    const height = layout.charts ? "panel-solid flex-1" : panel ? "panel-solid max-h-full" : "max-h-[50%]"
+    const height = layout.charts ? "panel-solid flex-1" : panel ? "panel-solid max-h-full" : "h-1/2"
     return (
         <>
             <div className="panel absolute inset-x-2 top-2 z-10 flex items-center p-1">
